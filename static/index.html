@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoundBridge — Wix App Market Dev Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    .shell { display: flex; flex-direction: column; height: 100vh; }
+    .devbar {
+      height: 50px;
+      background: #0b1220;
+      border-bottom: 1px solid #1e293b;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .devbar-left { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 13.5px; }
+    .pill { background: #116dff; color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 99px; font-weight: 700; }
+    .mode-tabs { display: flex; gap: 6px; }
+    .mode-btn {
+      padding: 6px 14px;
+      border-radius: 99px;
+      border: 1px solid #334155;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-btn.active { background: #116dff; border-color: #116dff; color: #fff; }
+    .stage { flex: 1; display: flex; min-height: 0; }
+    iframe { border: none; width: 100%; height: 100%; background: #fff; }
+    .editor-split { display: none; width: 100%; height: 100%; }
+    .editor-split.active { display: grid; grid-template-columns: 360px 1fr; }
+    .editor-settings { border-right: 1px solid #1e293b; }
+    .dashboard-pane { display: none; width: 100%; height: 100%; }
+    .dashboard-pane.active { display: block; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="devbar">
+      <div class="devbar-left">
+        <span class="pill">WIX APP SANDBOX</span>
+        <span>SoundBridge — Music Distribution for Wix App Market</span>
+      </div>
+      <div class="mode-tabs">
+        <button class="mode-btn active" id="tabDash">Wix Dashboard App</button>
+        <button class="mode-btn" id="tabEditor">Wix Editor (Widget + Settings)</button>
+        <button class="mode-btn" id="tabWidgetOnly">Live Smart Link Page</button>
+      </div>
+    </header>
+
+    <div class="stage">
+      <div class="dashboard-pane active" id="paneDash">
+        <iframe id="dashFrame" src="/dashboard?instance=demo-wix-site"></iframe>
+      </div>
+
+      <div class="editor-split" id="paneEditor">
+        <iframe class="editor-settings" id="settingsFrame" src="/widget-settings?instance=demo-wix-site"></iframe>
+        <iframe id="editorWidgetFrame" src="/widget?instance=demo-wix-site"></iframe>
+      </div>
+
+      <div class="dashboard-pane" id="paneWidget">
+        <iframe id="liveWidgetFrame" src="/widget?instance=demo-wix-site"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tabs = {
+      dash: [document.getElementById("tabDash"), document.getElementById("paneDash")],
+      editor: [document.getElementById("tabEditor"), document.getElementById("paneEditor")],
+      widget: [document.getElementById("tabWidgetOnly"), document.getElementById("paneWidget")],
+    };
+    function show(key) {
+      Object.entries(tabs).forEach(([k, [btn, pane]]) => {
+        btn.classList.toggle("active", k === key);
+        pane.classList.toggle("active", k === key);
+      });
+      if (key === "editor") {
+        document.getElementById("editorWidgetFrame").src = "/widget?instance=demo-wix-site&t=" + Date.now();
+      } else if (key === "widget") {
+        document.getElementById("liveWidgetFrame").src = "/widget?instance=demo-wix-site&t=" + Date.now();
+      }
+    }
+    tabs.dash[0].onclick = () => show("dash");
+    tabs.editor[0].onclick = () => show("editor");
+    tabs.widget[0].onclick = () => show("widget");
+
+    // Relay live settings changes from Settings iframe -> Widget preview iframe
+    window.addEventListener("message", (event) => {
+      if (event.data && event.data.type === "SOUNDBRIDGE_WIDGET_SETTINGS") {
+        const target = document.getElementById("editorWidgetFrame")?.contentWindow;
+        if (target) target.postMessage(event.data, "*");
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: soundbridge-wix-music
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: APP_NAME
+        value: SoundBridge
+      # Keep true for initial preview & testing; set to false after adding WIX_APP_SECRET for production
+      - key: WIX_SANDBOX_MODE
+        value: "true"
+      - key: DSP_ADAPTER
+        value: sandbox
+      # Set these in the Render Dashboard after registering your app at https://dev.wix.com
+      - key: WIX_APP_ID
+        sync: false
+      - key: WIX_APP_SECRET
+        sync: false
+      # Optional white-label DSP aggregator keys
+      - key: SONOSUITE_API_KEY
+        sync: false
+      - key: REVELATOR_API_KEY
+        sync: false
+    # NOTE: Free tier uses ephemeral disk (demo data resets on redeploy).
+    # When upgrading to Render Starter ($7/mo) for production persistence, uncomment below:
+    # disk:
+    #   name: soundbridge-data
+    #   mountPath: /var/data
+    #   sizeGB: 10
+    # And add envVars: DATA_DIR=/var/data/db and UPLOAD_DIR=/var/data/uploads

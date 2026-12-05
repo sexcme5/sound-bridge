@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoundBridge — Wix Music Distribution Dashboard</title>
+  <link rel="stylesheet" href="/static/css/dashboard.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-row">
+          <div class="brand-logo">SB</div>
+          <div>
+            <div class="brand-title">SoundBridge</div>
+            <div class="brand-sub">Music Distribution for Wix</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav" id="sidebarNav">
+        <button class="nav-item active" data-view="overview"><span>Overview</span></button>
+        <button class="nav-item" data-view="catalog"><span>Catalog &amp; Releases</span><span class="nav-badge" id="navCatalogCount">0</span></button>
+        <button class="nav-item" data-view="wizard"><span>+ New Release</span></button>
+        <button class="nav-item" data-view="artists"><span>Artists Roster</span><span class="nav-badge" id="navArtistCount">0</span></button>
+        <button class="nav-item" data-view="royalties"><span>Royalties &amp; Splits</span></button>
+        <button class="nav-item" data-view="queue"><span>Concierge QC Queue</span><span class="nav-badge warn" id="navQueueCount">0</span></button>
+        <button class="nav-item" data-view="settings"><span>Plans, DSPs &amp; Wix Embed</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="plan-pill-side" id="sidePlanBadge">Loading plan...</div>
+        <div id="sideAdapterText">Adapter: —</div>
+        <div id="sideInstanceText" style="margin-top:4px;opacity:.75;font-size:11px;">Wix Instance: —</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="pageTitle">Overview</h1>
+          <div class="topbar-sub" id="pageSubtitle">Distribute releases to 150+ DSPs directly from your Wix site</div>
+        </div>
+        <div class="topbar-actions">
+          <a href="/widget" target="_blank" class="btn btn-secondary btn-sm">Open Smart Link Widget ↗</a>
+          <button class="btn btn-primary btn-sm" id="topNewReleaseBtn">+ New Release</button>
+        </div>
+      </header>
+
+      <section class="content" id="viewRoot">
+        <div class="card">Loading SoundBridge Dashboard...</div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/js/dashboard.js"></script>
+</body>
+</html>
