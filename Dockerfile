@@ -1,0 +1,13 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+COPY . .
+
+ENV HOST=0.0.0.0
+ENV PORT=8085
+ENV WIX_SANDBOX_MODE=true
+ENV PYTHONUNBUFFERED=1
+
+EXPOSE 8085
+
+CMD ["python3", "app.py"]
