@@ -153,7 +153,7 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         instance_id = ctx["instanceId"]
         vendor_plan = map_wix_vendor_product_to_plan(ctx.get("vendorProductId")) if ctx.get("vendorProductId") else None
         tenant = self.db.ensure_tenant(instance_id, plan_id=vendor_plan)
-        if instance_id == "demo-wix-site":
+        if instance_id == "demo-wix-site" or config.WIX_SANDBOX_MODE:
             self.db.seed_demo_data(instance_id)
             tenant = self.db.ensure_tenant(instance_id)
         ctx["tenant"] = tenant
@@ -229,13 +229,23 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                     "wix_refresh_token": tokens.get("refresh_token", ""),
                 },
             )
+            access_token = tokens.get("access_token", "")
+            if access_token and not tokens.get("sandbox") and (query.get("format") or [""])[0] != "json":
+                from urllib.parse import urlencode
+                close_url = f"https://www.wix.com/installer/close-window?{urlencode({'access_token': access_token})}"
+                self.send_response(302)
+                self.send_header("Location", close_url)
+                self.end_headers()
+                return
             return self._send_json({"ok": True, "instanceId": instance_id, "oauth": tokens})
 
         # Public Smart Link / Site Widget API
         if path == "/api/public/widget":
-            instance_id = (query.get("instance") or query.get("instanceId") or ["demo-wix-site"])[0]
+            raw_instance = (query.get("instance") or query.get("instanceId") or ["demo-wix-site"])[0]
+            parsed_ctx = verify_wix_instance(raw_instance)
+            instance_id = parsed_ctx.get("instanceId") if parsed_ctx.get("valid") else raw_instance
             release_id = (query.get("release") or [None])[0]
-            if instance_id == "demo-wix-site":
+            if instance_id == "demo-wix-site" or config.WIX_SANDBOX_MODE:
                 self.db.seed_demo_data(instance_id)
             widget_cfg = self.db.get_widget_config(instance_id)
             target_release = None

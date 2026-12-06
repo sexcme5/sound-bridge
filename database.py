@@ -864,7 +864,7 @@ class Database:
 
     # ---- Seed Demo Data ----
     def seed_demo_data(self, instance_id: str = "demo-wix-site") -> None:
-        self.ensure_tenant(instance_id, plan_id="label")
+        self.ensure_tenant(instance_id)
         if self.list_artists(instance_id):
             return
 
