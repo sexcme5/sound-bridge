@@ -159,6 +159,64 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         ctx["tenant"] = tenant
         return ctx
 
+    def _resolve_portal_instance_id(self, query: Dict[str, list]) -> str:
+        raw = (
+            self.headers.get("X-Wix-Instance")
+            or (query.get("instance") or [None])[0]
+            or (query.get("instanceId") or [None])[0]
+            or "demo-wix-site"
+        )
+        parsed = verify_wix_instance(raw)
+        instance_id = parsed.get("instanceId") if parsed.get("valid") else raw
+        self.db.ensure_tenant(instance_id)
+        if instance_id == "demo-wix-site" or config.WIX_SANDBOX_MODE:
+            self.db.seed_demo_data(instance_id)
+        return instance_id
+
+    def _require_portal_session(self) -> Optional[Dict[str, Any]]:
+        auth = self.headers.get("Authorization") or ""
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        sess = self.db.get_portal_session(token)
+        if not sess:
+            self._send_json({"error": "Please sign in to your Artist Portal account."}, status=401)
+            return None
+        return sess
+
+    def _handle_upload(self, kind: str) -> None:
+        ctype = self.headers.get("Content-Type") or ""
+        try:
+            raw = self._read_body()
+            if "multipart/form-data" in ctype:
+                orig_name, file_bytes, _ = _parse_multipart(ctype, raw)
+            else:
+                payload = json.loads(raw.decode("utf-8"))
+                orig_name = payload.get("filename") or ("cover.png" if kind == "artwork" else "track.wav")
+                b64 = payload.get("data_base64") or ""
+                if "," in b64:
+                    b64 = b64.split(",", 1)[1]
+                file_bytes = base64.b64decode(b64)
+        except Exception as exc:
+            return self._send_json({"error": f"Upload parsing failed: {exc}"}, status=400)
+
+        if not file_bytes:
+            return self._send_json({"error": "No file data received."}, status=400)
+
+        fallback_ext = ".png" if kind == "artwork" else ".wav"
+        saved_name = _safe_filename(orig_name or "upload", fallback_ext)
+        dest = self.db.upload_dir / saved_name
+        dest.write_bytes(file_bytes)
+
+        meta = inspect_image_file(dest) if kind == "artwork" else inspect_audio_file(dest)
+        return self._send_json(
+            {
+                "ok": True,
+                "filename": saved_name,
+                "url": f"/uploads/{saved_name}",
+                "meta": meta,
+            },
+            status=201,
+        )
+
     # ---- HTTP Methods ----
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
@@ -175,6 +233,8 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             return self._serve_file(config.STATIC_DIR / "index.html")
         if path in ("/dashboard", "/dashboard/"):
             return self._serve_file(config.STATIC_DIR / "dashboard.html")
+        if path in ("/portal", "/portal/"):
+            return self._serve_file(config.STATIC_DIR / "portal.html")
         if path in ("/widget", "/widget/") or path.startswith("/smartlink/"):
             return self._serve_file(config.STATIC_DIR / "widget.html")
         if path in ("/widget-settings", "/widget-settings/"):
@@ -261,6 +321,48 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                     "config": widget_cfg,
                     "release": target_release,
                     "dsps": config.SUPPORTED_DSPS,
+                }
+            )
+
+        # Public Artist Portal Config & Authenticated Artist Portal Bootstrap
+        if path == "/api/portal/config":
+            instance_id = self._resolve_portal_instance_id(query)
+            tenant = self.db.ensure_tenant(instance_id)
+            return self._send_json(
+                {
+                    "app_name": config.APP_NAME,
+                    "site_name": tenant["site_name"],
+                    "instance_id": instance_id,
+                    "sandbox": config.WIX_SANDBOX_MODE,
+                    "dsps": config.SUPPORTED_DSPS,
+                    "genres": config.MUSIC_GENRES,
+                }
+            )
+
+        if path == "/api/portal/me":
+            sess = self._require_portal_session()
+            if not sess:
+                return
+            instance_id = sess["instance_id"]
+            artist_id = sess["artist_id"]
+            tenant = self.db.ensure_tenant(instance_id)
+            return self._send_json(
+                {
+                    "app_name": config.APP_NAME,
+                    "site_name": tenant["site_name"],
+                    "instance_id": instance_id,
+                    "account": {
+                        "id": sess["account_id"],
+                        "email": sess["email"],
+                        "display_name": sess["display_name"],
+                        "artist_id": artist_id,
+                    },
+                    "artist": sess["artist"],
+                    "dsps": config.SUPPORTED_DSPS,
+                    "genres": config.MUSIC_GENRES,
+                    "releases": self.db.list_releases_for_artist(instance_id, artist_id),
+                    "royalties": self.db.get_artist_royalties_summary(instance_id, artist_id, sess["email"]),
+                    "presaves": self.db.list_presaves_for_artist(instance_id, artist_id),
                 }
             )
 
@@ -403,7 +505,149 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 self.db.record_smartlink_click(release_id)
             return self._send_json({"ok": True})
 
-        # Authenticated endpoints
+        # ---- Public & Scoped Artist Portal POST Endpoints ----
+        if path == "/api/portal/register":
+            instance_id = self._resolve_portal_instance_id(query)
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                return self._send_json({"error": str(exc)}, status=400)
+            email = (body.get("email") or "").strip()
+            password = str(body.get("password") or "")
+            artist_name = (body.get("artist_name") or "").strip()
+            if "@" not in email:
+                return self._send_json({"error": "Please enter a valid email address."}, status=400)
+            if len(password) < 6:
+                return self._send_json({"error": "Password must be at least 6 characters."}, status=400)
+            if not artist_name:
+                return self._send_json({"error": "Artist or band name is required."}, status=400)
+            try:
+                res = self.db.register_portal_account(
+                    instance_id,
+                    email=email,
+                    password=password,
+                    artist_name=artist_name,
+                    genre=body.get("genre") or "Pop",
+                    instagram_handle=body.get("instagram_handle") or "",
+                )
+                return self._send_json(res, status=201)
+            except ValueError as exc:
+                return self._send_json({"error": str(exc)}, status=409)
+
+        if path == "/api/portal/login":
+            instance_id = self._resolve_portal_instance_id(query)
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                return self._send_json({"error": str(exc)}, status=400)
+            res = self.db.login_portal_account(
+                instance_id,
+                email=body.get("email") or "",
+                password=str(body.get("password") or ""),
+            )
+            if not res:
+                return self._send_json({"error": "Invalid email or password."}, status=401)
+            return self._send_json(res)
+
+        if path == "/api/portal/logout":
+            auth = self.headers.get("Authorization") or ""
+            if auth.lower().startswith("bearer "):
+                self.db.logout_portal_session(auth[7:].strip())
+            return self._send_json({"ok": True})
+
+        if path in ("/api/portal/uploads/artwork", "/api/portal/uploads/audio"):
+            if not self._require_portal_session():
+                return
+            return self._handle_upload("artwork" if path.endswith("artwork") else "audio")
+
+        if path.startswith("/api/portal/"):
+            sess = self._require_portal_session()
+            if not sess:
+                return
+            instance_id = sess["instance_id"]
+            artist_id = sess["artist_id"]
+            artist = sess["artist"]
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                return self._send_json({"error": f"Invalid JSON body: {exc}"}, status=400)
+
+            if path == "/api/portal/qc-preview":
+                draft = dict(body)
+                draft["artist_id"] = artist_id
+                draft["artist_name"] = artist["name"]
+                qc = validate_release_qc(draft, body.get("tracks") or [], body.get("splits") or [], self.db.upload_dir)
+                return self._send_json({"qc_report": qc})
+
+            if path == "/api/portal/releases":
+                if not (body.get("title") or "").strip():
+                    return self._send_json({"error": "Release title is required."}, status=400)
+                draft = dict(body)
+                draft["artist_id"] = artist_id
+                rel = self.db.create_or_update_release(instance_id, draft)
+                return self._send_json({"release": rel}, status=201)
+
+            m_psub = re.match(r"^/api/portal/releases/([^/]+)/submit$", path)
+            if m_psub:
+                rel_id = m_psub.group(1)
+                rel = self.db.get_release(instance_id, rel_id)
+                if not rel or rel["artist_id"] != artist_id:
+                    return self._send_json({"error": "Release not found."}, status=404)
+                qc = validate_release_qc(rel, rel.get("tracks", []), rel.get("splits", []), self.db.upload_dir)
+                if not qc["passed"]:
+                    return self._send_json(
+                        {"error": "Release failed QC checks. Fix the blockers before submitting.", "qc_report": qc},
+                        status=422,
+                    )
+                tenant = self.db.ensure_tenant(instance_id)
+                adapter = get_adapter(tenant.get("dsp_adapter") or config.DEFAULT_DSP_ADAPTER)
+                result = adapter.submit_release(rel, rel.get("tracks", []), rel.get("splits", []))
+                if not result.success:
+                    return self._send_json({"error": result.message}, status=400)
+                updated = self.db.update_release_delivery(
+                    instance_id,
+                    rel_id,
+                    status=result.status,
+                    adapter_used=adapter.name,
+                    external_delivery_id=result.external_id,
+                    upc=result.upc,
+                    dsp_links=result.dsp_links,
+                    track_isrcs=result.track_isrcs,
+                    review_notes=result.message,
+                )
+                return self._send_json({"ok": True, "message": result.message, "release": updated})
+
+            if path == "/api/portal/payouts":
+                summary = self.db.get_artist_royalties_summary(instance_id, artist_id, sess["email"])
+                amount = round(float(body.get("amount_usd") or 0), 2)
+                if amount <= 0:
+                    return self._send_json({"error": "Payout amount must be greater than $0."}, status=400)
+                if amount > summary["available_balance_usd"] + 0.01:
+                    return self._send_json(
+                        {"error": f"Insufficient balance. Available: ${summary['available_balance_usd']:.2f}."},
+                        status=400,
+                    )
+                payout = self.db.create_payout(
+                    instance_id,
+                    {
+                        "recipient_name": artist["name"],
+                        "recipient_email": sess["email"],
+                        "amount_usd": amount,
+                        "method": body.get("method") or "Bank Transfer (ACH)",
+                    },
+                )
+                return self._send_json(
+                    {
+                        "ok": True,
+                        "payout": payout,
+                        "royalties": self.db.get_artist_royalties_summary(instance_id, artist_id, sess["email"]),
+                    },
+                    status=201,
+                )
+
+            return self._send_json({"error": f"Unknown portal POST endpoint: {path}"}, status=404)
+
+        # Authenticated Admin Dashboard endpoints
         ctx = self._resolve_wix_context(query)
         if not ctx:
             return
@@ -413,40 +657,7 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
 
         # File uploads (artwork & audio)
         if path in ("/api/uploads/artwork", "/api/uploads/audio"):
-            kind = "artwork" if path.endswith("artwork") else "audio"
-            ctype = self.headers.get("Content-Type") or ""
-            try:
-                raw = self._read_body()
-                if "multipart/form-data" in ctype:
-                    orig_name, file_bytes, _ = _parse_multipart(ctype, raw)
-                else:
-                    payload = json.loads(raw.decode("utf-8"))
-                    orig_name = payload.get("filename") or ("cover.png" if kind == "artwork" else "track.wav")
-                    b64 = payload.get("data_base64") or ""
-                    if "," in b64:
-                        b64 = b64.split(",", 1)[1]
-                    file_bytes = base64.b64decode(b64)
-            except Exception as exc:
-                return self._send_json({"error": f"Upload parsing failed: {exc}"}, status=400)
-
-            if not file_bytes:
-                return self._send_json({"error": "No file data received."}, status=400)
-
-            fallback_ext = ".png" if kind == "artwork" else ".wav"
-            saved_name = _safe_filename(orig_name or "upload", fallback_ext)
-            dest = self.db.upload_dir / saved_name
-            dest.write_bytes(file_bytes)
-
-            meta = inspect_image_file(dest) if kind == "artwork" else inspect_audio_file(dest)
-            return self._send_json(
-                {
-                    "ok": True,
-                    "filename": saved_name,
-                    "url": f"/uploads/{saved_name}",
-                    "meta": meta,
-                },
-                status=201,
-            )
+            return self._handle_upload("artwork" if path.endswith("artwork") else "audio")
 
         try:
             body = self._read_json()
@@ -655,6 +866,25 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+
+        # Artist Portal scoped release edit
+        m_prel = re.match(r"^/api/portal/releases/([^/]+)$", path)
+        if m_prel:
+            sess = self._require_portal_session()
+            if not sess:
+                return
+            rel_id = m_prel.group(1)
+            existing = self.db.get_release(sess["instance_id"], rel_id)
+            if not existing or existing["artist_id"] != sess["artist_id"]:
+                return self._send_json({"error": "Release not found."}, status=404)
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                return self._send_json({"error": str(exc)}, status=400)
+            body["artist_id"] = sess["artist_id"]
+            rel = self.db.create_or_update_release(sess["instance_id"], body, release_id=rel_id)
+            return self._send_json({"release": rel})
+
         ctx = self._resolve_wix_context(query)
         if not ctx:
             return
@@ -679,6 +909,18 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+
+        if path == "/api/portal/profile":
+            sess = self._require_portal_session()
+            if not sess:
+                return
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                return self._send_json({"error": str(exc)}, status=400)
+            artist = self.db.update_artist_profile(sess["instance_id"], sess["artist_id"], body)
+            return self._send_json({"artist": artist})
+
         ctx = self._resolve_wix_context(query)
         if not ctx:
             return
@@ -709,6 +951,20 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+
+        m_pdel = re.match(r"^/api/portal/releases/([^/]+)$", path)
+        if m_pdel:
+            sess = self._require_portal_session()
+            if not sess:
+                return
+            rel = self.db.get_release(sess["instance_id"], m_pdel.group(1))
+            if not rel or rel["artist_id"] != sess["artist_id"]:
+                return self._send_json({"error": "Release not found."}, status=404)
+            if rel["status"] not in ("draft", "rejected"):
+                return self._send_json({"error": "Only drafts or rejected releases can be deleted from the portal."}, status=400)
+            ok = self.db.delete_release(sess["instance_id"], m_pdel.group(1))
+            return self._send_json({"deleted": ok})
+
         ctx = self._resolve_wix_context(query)
         if not ctx:
             return

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -18,6 +21,23 @@ def _now_iso() -> str:
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+    return f"pbkdf2_sha256${salt}${dk.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        algo, salt, expected_hex = stored.split("$", 2)
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
 
 
 class Database:
@@ -185,6 +205,29 @@ class Database:
                     event_type TEXT NOT NULL,
                     payload_json TEXT NOT NULL,
                     received_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS portal_accounts (
+                    id TEXT PRIMARY KEY,
+                    instance_id TEXT NOT NULL,
+                    artist_id TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(instance_id, email),
+                    FOREIGN KEY (instance_id) REFERENCES tenants(instance_id) ON DELETE CASCADE,
+                    FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS portal_sessions (
+                    token TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    instance_id TEXT NOT NULL,
+                    artist_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    FOREIGN KEY (account_id) REFERENCES portal_accounts(id) ON DELETE CASCADE
                 );
                 """
             )
@@ -1071,3 +1114,239 @@ class Database:
                 "cta_text": "Stream Midnight Echoes Everywhere",
             },
         )
+
+        # Seed demo Artist Portal account for Maya Solis (maya@novawave.io / demo1234)
+        self.ensure_portal_account_for_artist(
+            instance_id,
+            artist_id=a1["id"],
+            email="maya@novawave.io",
+            password="demo1234",
+            display_name="Maya Solis",
+        )
+
+    # ---- Artist Portal Accounts, Sessions & Scoped Queries ----
+    def ensure_portal_account_for_artist(
+        self,
+        instance_id: str,
+        artist_id: str,
+        email: str,
+        password: str,
+        display_name: str,
+    ) -> Dict[str, Any]:
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM portal_accounts WHERE instance_id = ? AND email = ?",
+                (instance_id, norm_email),
+            ).fetchone()
+            if row:
+                return dict(row)
+            acc_id = _new_id("usr")
+            conn.execute(
+                """
+                INSERT INTO portal_accounts (id, instance_id, artist_id, email, password_hash, display_name, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (acc_id, instance_id, artist_id, norm_email, _hash_password(password), display_name.strip(), _now_iso()),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM portal_accounts WHERE id = ?", (acc_id,)).fetchone()
+            return dict(row)
+
+    def _create_portal_session(self, account: Dict[str, Any]) -> str:
+        token = f"sb_art_{secrets.token_urlsafe(32)}"
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO portal_sessions (token, account_id, instance_id, artist_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (token, account["id"], account["instance_id"], account["artist_id"], now.strftime("%Y-%m-%dT%H:%M:%SZ"), expires),
+            )
+            conn.commit()
+        return token
+
+    def register_portal_account(
+        self,
+        instance_id: str,
+        email: str,
+        password: str,
+        artist_name: str,
+        genre: str = "Pop",
+        instagram_handle: str = "",
+    ) -> Dict[str, Any]:
+        self.ensure_tenant(instance_id)
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT id FROM portal_accounts WHERE instance_id = ? AND email = ?",
+                (instance_id, norm_email),
+            ).fetchone()
+            if existing:
+                raise ValueError("An artist account with this email already exists.")
+
+        colors = ["#116DFF", "#7C3AED", "#0D9488", "#EA580C", "#DB2777"]
+        color = colors[abs(hash(norm_email)) % len(colors)]
+        artist = self.create_artist(
+            instance_id,
+            {
+                "name": artist_name.strip(),
+                "genre": genre.strip() or "Pop",
+                "instagram_handle": instagram_handle.strip(),
+                "avatar_color": color,
+            },
+        )
+        acc = self.ensure_portal_account_for_artist(
+            instance_id,
+            artist_id=artist["id"],
+            email=norm_email,
+            password=password,
+            display_name=artist_name.strip(),
+        )
+        token = self._create_portal_session(acc)
+        return {
+            "token": token,
+            "account": {"id": acc["id"], "email": acc["email"], "display_name": acc["display_name"], "artist_id": acc["artist_id"]},
+            "artist": artist,
+        }
+
+    def login_portal_account(self, instance_id: str, email: str, password: str) -> Optional[Dict[str, Any]]:
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM portal_accounts WHERE instance_id = ? AND email = ?",
+                (instance_id, norm_email),
+            ).fetchone()
+            if not row or not _verify_password(password, row["password_hash"]):
+                return None
+            acc = dict(row)
+        token = self._create_portal_session(acc)
+        artist = self.get_artist(instance_id, acc["artist_id"])
+        return {
+            "token": token,
+            "account": {"id": acc["id"], "email": acc["email"], "display_name": acc["display_name"], "artist_id": acc["artist_id"]},
+            "artist": artist,
+        }
+
+    def get_portal_session(self, token: str) -> Optional[Dict[str, Any]]:
+        if not token:
+            return None
+        now_iso = _now_iso()
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT s.token, s.instance_id, s.artist_id, s.expires_at,
+                       a.id AS account_id, a.email, a.display_name
+                FROM portal_sessions s
+                JOIN portal_accounts a ON a.id = s.account_id
+                WHERE s.token = ? AND s.expires_at > ?
+                """,
+                (token, now_iso),
+            ).fetchone()
+            if not row:
+                return None
+            sess = dict(row)
+        artist = self.get_artist(sess["instance_id"], sess["artist_id"])
+        if not artist:
+            return None
+        sess["artist"] = artist
+        return sess
+
+    def logout_portal_session(self, token: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM portal_sessions WHERE token = ?", (token,))
+            conn.commit()
+
+    def update_artist_profile(self, instance_id: str, artist_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        allowed = {"name", "genre", "bio", "spotify_url", "apple_music_url", "instagram_handle"}
+        fields = {k: str(v).strip() for k, v in updates.items() if k in allowed}
+        if not fields:
+            return self.get_artist(instance_id, artist_id)
+        set_clause = ", ".join(f"{k} = ?" for k in fields)
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE artists SET {set_clause} WHERE instance_id = ? AND id = ?",
+                (*fields.values(), instance_id, artist_id),
+            )
+            if "name" in fields:
+                conn.execute(
+                    "UPDATE portal_accounts SET display_name = ? WHERE instance_id = ? AND artist_id = ?",
+                    (fields["name"], instance_id, artist_id),
+                )
+            conn.commit()
+        return self.get_artist(instance_id, artist_id)
+
+    def list_releases_for_artist(self, instance_id: str, artist_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM releases WHERE instance_id = ? AND artist_id = ? ORDER BY updated_at DESC",
+                (instance_id, artist_id),
+            ).fetchall()
+            return [self._hydrate_release(conn, r) for r in rows]
+
+    def list_presaves_for_artist(self, instance_id: str, artist_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.*, r.title AS release_title
+                FROM presaves p
+                JOIN releases r ON r.id = p.release_id
+                WHERE p.instance_id = ? AND r.artist_id = ?
+                ORDER BY p.created_at DESC
+                LIMIT 200
+                """,
+                (instance_id, artist_id),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_artist_royalties_summary(self, instance_id: str, artist_id: str, artist_email: str) -> Dict[str, Any]:
+        with self._connect() as conn:
+            entries = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT re.*, rel.title AS release_title, a.name AS artist_name
+                    FROM royalty_entries re
+                    JOIN releases rel ON rel.id = re.release_id
+                    JOIN artists a ON a.id = rel.artist_id
+                    WHERE re.instance_id = ? AND rel.artist_id = ?
+                    ORDER BY re.period DESC, re.streams DESC
+                    """,
+                    (instance_id, artist_id),
+                ).fetchall()
+            ]
+            payouts = [
+                dict(p)
+                for p in conn.execute(
+                    "SELECT * FROM payouts WHERE instance_id = ? AND LOWER(recipient_email) = LOWER(?) ORDER BY created_at DESC",
+                    (instance_id, artist_email),
+                ).fetchall()
+            ]
+
+            by_dsp: Dict[str, Dict[str, Any]] = {}
+            total_streams = 0
+            total_gross = 0.0
+            total_net = 0.0
+            for e in entries:
+                total_streams += int(e["streams"])
+                total_gross += float(e["gross_usd"])
+                total_net += float(e["net_usd"])
+                d = by_dsp.setdefault(e["dsp"], {"dsp": e["dsp"], "streams": 0, "net_usd": 0.0})
+                d["streams"] += int(e["streams"])
+                d["net_usd"] = round(d["net_usd"] + float(e["net_usd"]), 2)
+
+            total_paid = sum(float(p["amount_usd"]) for p in payouts if p["status"] in ("paid", "processing"))
+            available_balance = round(max(0.0, total_net - total_paid), 2)
+
+            return {
+                "total_streams": total_streams,
+                "total_gross_usd": round(total_gross, 2),
+                "total_net_usd": round(total_net, 2),
+                "total_paid_usd": round(total_paid, 2),
+                "available_balance_usd": available_balance,
+                "by_dsp": sorted(by_dsp.values(), key=lambda x: x["streams"], reverse=True),
+                "entries": entries,
+                "payouts": payouts,
+            }
