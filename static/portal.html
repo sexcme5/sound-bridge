@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoundBridge — Artist Distribution Portal</title>
+  <link rel="stylesheet" href="/static/css/dashboard.css" />
+  <style>
+
+
+body {
+  background: #f5f7fb;
+}
+
+/* Auth Screen */
+.auth-stage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 18px;
+  background: radial-gradient(circle at 18% 15%, #1e1b4b 0%, #0f172a 55%, #090d16 100%);
+}
+
+.auth-shell {
+  width: 100%;
+  max-width: 920px;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  background: #ffffff;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.45);
+}
+
+.auth-hero {
+  background: linear-gradient(155deg, #116dff 0%, #5b21b6 62%, #1e1b4b 100%);
+  color: #ffffff;
+  padding: 40px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.auth-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  width: fit-content;
+  margin-bottom: 18px;
+}
+
+.auth-hero h1 {
+  margin: 0 0 12px;
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.auth-hero p {
+  margin: 0 0 22px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 14px;
+}
+
+.perk-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+}
+.perk-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.perk-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.auth-form-pane {
+  padding: 34px 32px;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+.auth-tab {
+  border: none;
+  background: transparent;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.auth-tab.active {
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+.auth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.auth-error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: none;
+}
+.auth-error.show { display: block; }
+
+.demo-box {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+/* Logged-in Portal Shell */
+.portal-header {
+  background: #0f172a;
+  color: #ffffff;
+  padding: 14px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.portal-nav-bar {
+  background: #ffffff;
+  border-bottom: 1px solid var(--border);
+  padding: 0 26px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.portal-tab {
+  border: none;
+  background: transparent;
+  padding: 13px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  border-bottom: 2.5px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.portal-tab:hover { color: var(--ink); }
+.portal-tab.active {
+  color: var(--wix-blue);
+  border-bottom-color: var(--wix-blue);
+}
+
+.portal-main {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 24px 22px 48px;
+}
+
+.artist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.artist-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+}
+
+@media (max-width: 820px) {
+  .auth-shell { grid-template-columns: 1fr; }
+  .auth-hero { padding: 28px 24px; }
+}
+
+  </style>
+</head>
+<body>
+  <div id="portalRoot">
+    <div style="padding:40px;text-align:center;color:#577083;">Loading Artist Portal...</div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script>
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const INSTANCE = params.get("instance") || params.get("instanceId") || "demo-wix-site";
+  const TOKEN_KEY = `sb_portal_token_${INSTANCE.slice(0, 32)}`;
+
+  const state = {
+    config: null,
+    token: localStorage.getItem(TOKEN_KEY) || "",
+    authMode: "login", // login | register
+    me: null,
+    view: "releases", // releases | wizard | royalties | presaves | profile
+    wizardStep: 1,
+    wizardDraft: null,
+    wizardQC: null,
+    editingReleaseId: null,
+  };
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function money(v) {
+    return "$" + Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function num(v) {
+    return Number(v || 0).toLocaleString("en-US");
+  }
+
+  function toast(msg, type = "info") {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = `toast show ${type}`;
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.className = "toast"; }, 3400);
+  }
+
+  function statusBadge(status) {
+    const labels = {
+      live: "Live on DSPs",
+      delivered: "Delivered / Pre-Save",
+      in_review: "In Label QC Review",
+      draft: "Draft",
+      rejected: "Revisions Requested",
+      takedown: "Taken Down",
+    };
+    return `<span class="badge badge-${esc(status)}">${esc(labels[status] || status)}</span>`;
+  }
+
+  async function api(path, options = {}) {
+    const isForm = options.body instanceof FormData;
+    const headers = { "X-Wix-Instance": INSTANCE, ...(options.headers || {}) };
+    if (!isForm) headers["Content-Type"] = "application/json";
+    if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+
+    const resp = await fetch(path, { ...options, headers });
+    const text = await resp.text();
+    let json = {};
+    try { json = text ? JSON.parse(text) : {}; } catch { json = { raw: text }; }
+    if (!resp.ok) {
+      if (resp.status === 401 && state.token && path === "/api/portal/me") {
+        clearSession();
+      }
+      throw new Error(json.error || `Request failed (${resp.status})`);
+    }
+    return json;
+  }
+
+  function saveSession(token) {
+    state.token = token;
+    localStorage.setItem(TOKEN_KEY, token);
+  }
+
+  function clearSession() {
+    state.token = "";
+    state.me = null;
+    localStorage.removeItem(TOKEN_KEY);
+  }
+
+  function defaultDraft() {
+    const future = new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10);
+    return {
+      title: "",
+      release_type: "single",
+      genre: state.me?.artist?.genre || "Pop",
+      record_label: state.me?.site_name?.replace(" (Wix)", "") || "Independent",
+      release_date: future,
+      upc: "",
+      explicit: false,
+      territories: "Worldwide",
+      cover_filename: "",
+      cover_url: "",
+      artwork_meta: {},
+      dsps: ["spotify", "apple_music", "tiktok", "youtube_music", "amazon_music", "instagram"],
+      tracks: [{ title: "", isrc: "", explicit: false, audio_filename: "", audio_url: "", audio_meta: {} }],
+      splits: [
+        {
+          collaborator_name: state.me?.artist?.name || "Primary Artist",
+          email: state.me?.account?.email || "",
+          role: "Primary Artist",
+          percentage: 100,
+        },
+      ],
+      presave_enabled: true,
+    };
+  }
+
+  async function init() {
+    state.config = await api(`/api/portal/config?instance=${encodeURIComponent(INSTANCE)}`);
+    if (state.token) {
+      try {
+        state.me = await api("/api/portal/me");
+      } catch {
+        clearSession();
+      }
+    }
+    render();
+  }
+
+  async function refreshMe() {
+    state.me = await api("/api/portal/me");
+    render();
+  }
+
+  function setView(view, opts = {}) {
+    state.view = view;
+    if (view === "wizard" && !opts.keepDraft) {
+      state.editingReleaseId = null;
+      state.wizardDraft = defaultDraft();
+      state.wizardStep = 1;
+      state.wizardQC = null;
+    }
+    render();
+    if (view === "wizard") runLiveQC();
+  }
+
+  // ---- RENDER AUTH SCREEN ----
+  function renderAuth() {
+    const cfg = state.config || {};
+    const siteName = (cfg.site_name || "SoundBridge").replace(" (Wix)", "");
+    const genres = cfg.genres || ["Pop", "Hip-Hop / Rap", "R&B / Soul", "Electronic / Dance"];
+    const isReg = state.authMode === "register";
+
+    return `
+      <div class="auth-stage">
+        <div class="auth-shell">
+          <div class="auth-hero">
+            <div>
+              <div class="auth-pill">ARTIST DISTRIBUTION PORTAL</div>
+              <h1>Release your music everywhere with ${esc(siteName)}</h1>
+              <p>Upload lossless masters, pass automated DSP quality control, split royalties with collaborators, and launch Smart Link &amp; Pre-Save campaigns.</p>
+              <ul class="perk-list">
+                <li><span class="perk-dot">✓</span> Deliver to Spotify, Apple Music, TikTok, YouTube &amp; more</li>
+                <li><span class="perk-dot">✓</span> Instant 3000×3000 artwork &amp; WAV/FLAC master QC</li>
+                <li><span class="perk-dot">✓</span> Automatic Smart Links &amp; fan Pre-Save email capture</li>
+                <li><span class="perk-dot">✓</span> Transparent royalty splits &amp; payout tracking</li>
+              </ul>
+            </div>
+            <div style="font-size:12px;opacity:.75;margin-top:26px;">Powered by ${esc(cfg.app_name || "SoundBridge")}</div>
+          </div>
+
+          <div class="auth-form-pane">
+            <div class="auth-tabs">
+              <button class="auth-tab ${!isReg ? "active" : ""}" id="tabLogin">Artist Sign In</button>
+              <button class="auth-tab ${isReg ? "active" : ""}" id="tabRegister">Create Artist Account</button>
+            </div>
+
+            <div class="auth-error" id="authError"></div>
+
+            ${
+              isReg
+                ? `<form id="authForm" class="auth-stack">
+                     <div class="field">
+                       <label>Artist / Band Name *</label>
+                       <input type="text" name="artist_name" required placeholder="e.g., Nova Skye" />
+                     </div>
+                     <div class="field">
+                       <label>Email Address *</label>
+                       <input type="email" name="email" required placeholder="you@artistdomain.com" />
+                     </div>
+                     <div class="field">
+                       <label>Password (6+ characters) *</label>
+                       <input type="password" name="password" required minlength="6" placeholder="Create a password" />
+                     </div>
+                     <div class="form-grid">
+                       <div class="field">
+                         <label>Primary Genre</label>
+                         <select name="genre">
+                           ${genres.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("")}
+                         </select>
+                       </div>
+                       <div class="field">
+                         <label>Instagram (optional)</label>
+                         <input type="text" name="instagram_handle" placeholder="@yourhandle" />
+                       </div>
+                     </div>
+                     <button type="submit" class="btn btn-primary" style="margin-top:6px;">Create Artist Account →</button>
+                   </form>`
+                : `<form id="authForm" class="auth-stack">
+                     <div class="field">
+                       <label>Email Address</label>
+                       <input type="email" name="email" required placeholder="you@artistdomain.com" />
+                     </div>
+                     <div class="field">
+                       <label>Password</label>
+                       <input type="password" name="password" required placeholder="Enter your password" />
+                     </div>
+                     <button type="submit" class="btn btn-primary" style="margin-top:6px;">Sign In to Artist Portal →</button>
+                   </form>`
+            }
+
+            ${
+              cfg.sandbox
+                ? `<div class="demo-box">
+                     <div style="font-size:12px;color:var(--ink-muted);margin-bottom:8px;">Previewing the portal? Try the preloaded artist account:</div>
+                     <button class="btn btn-soft btn-sm" id="btnDemoLogin">1-Click Demo Login (Maya Solis)</button>
+                   </div>`
+                : ""
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---- RENDER LOGGED-IN PORTAL ----
+  function renderPortal() {
+    const { artist, account, site_name, releases, royalties, presaves } = state.me;
+    const cleanSite = (site_name || "SoundBridge").replace(" (Wix)", "");
+
+    let bodyHtml = "";
+    if (state.view === "releases") bodyHtml = renderMyReleases();
+    else if (state.view === "wizard") bodyHtml = renderWizard();
+    else if (state.view === "royalties") bodyHtml = renderMyRoyalties();
+    else if (state.view === "presaves") bodyHtml = renderMyPresaves();
+    else if (state.view === "profile") bodyHtml = renderProfile();
+
+    return `
+      <header class="portal-header">
+        <div class="portal-brand">
+          <div class="brand-logo">SB</div>
+          <div>
+            <div style="font-weight:800;font-size:15.5px;">${esc(cleanSite)} · Artist Portal</div>
+            <div style="font-size:11.5px;color:#94a3b8;">Distribute releases, track royalties &amp; grow fan Pre-Saves</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="btnTopNew">+ Submit New Release</button>
+          <div class="artist-chip">
+            <span class="artist-avatar" style="background:${esc(artist.avatar_color || "#7C3AED")}">${esc(artist.name.slice(0, 2).toUpperCase())}</span>
+            <span>${esc(artist.name)}</span>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btnLogout">Sign Out</button>
+        </div>
+      </header>
+
+      <nav class="portal-nav-bar">
+        <button class="portal-tab ${state.view === "releases" ? "active" : ""}" data-pview="releases">My Releases (${releases.length})</button>
+        <button class="portal-tab ${state.view === "wizard" ? "active" : ""}" data-pview="wizard">+ Submit Release</button>
+        <button class="portal-tab ${state.view === "royalties" ? "active" : ""}" data-pview="royalties">My Royalties (${money(royalties.available_balance_usd)})</button>
+        <button class="portal-tab ${state.view === "presaves" ? "active" : ""}" data-pview="presaves">Fan Pre-Saves (${presaves.length})</button>
+        <button class="portal-tab ${state.view === "profile" ? "active" : ""}" data-pview="profile">Artist Profile</button>
+      </nav>
+
+      <main class="portal-main">${bodyHtml}</main>
+    `;
+  }
+
+  function renderMyReleases() {
+    const { releases, royalties, presaves } = state.me;
+    const liveCount = releases.filter((r) => r.status === "live" || r.status === "delivered").length;
+    const reviewCount = releases.filter((r) => r.status === "in_review").length;
+
+    return `
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">My Total Streams</div>
+          <div class="kpi-value">${num(royalties.total_streams)}</div>
+          <div class="kpi-hint">Across ${royalties.by_dsp.length} streaming store(s)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Available Balance</div>
+          <div class="kpi-value" style="color:var(--success)">${money(royalties.available_balance_usd)}</div>
+          <div class="kpi-hint">Lifetime net: ${money(royalties.total_net_usd)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Active Releases</div>
+          <div class="kpi-value">${liveCount}</div>
+          <div class="kpi-hint">${reviewCount} awaiting QC review</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Fan Pre-Saves</div>
+          <div class="kpi-value">${num(presaves.length)}</div>
+          <div class="kpi-hint">Captured from your Smart Links</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">My Catalog &amp; Submissions</h2>
+            <p class="card-sub">Track review status, copy your shareable Smart Links, or edit drafts.</p>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnCardNew">+ Submit New Release</button>
+        </div>
+        ${
+          releases.length
+            ? `<div class="table-wrap"><table>
+                <thead><tr><th>Release</th><th>Status</th><th>Release Date</th><th>QC Score</th><th>Streams / Pre-Saves</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${releases.map((r) => {
+                    const score = r.qc_report?.score ?? 100;
+                    const sCls = score >= 90 ? "badge-live" : score >= 70 ? "badge-in_review" : "badge-rejected";
+                    const smartUrl = `/smartlink/${encodeURIComponent(r.id)}?instance=${encodeURIComponent(state.me.instance_id)}`;
+                    return `
+                      <tr>
+                        <td>
+                          <div class="release-cell">
+                            <img class="cover-thumb" src="${esc(r.cover_url || "/uploads/demo_cover_midnight.png")}" alt="" />
+                            <div>
+                              <div style="font-weight:700">${esc(r.title)}</div>
+                              <div style="font-size:12px;color:var(--ink-muted)">
+                                ${esc(r.release_type.toUpperCase())} · ${r.tracks.length} track(s)${r.upc ? ` · UPC ${esc(r.upc)}` : ""}
+                              </div>
+                              ${r.review_notes && r.status === "rejected" ? `<div style="font-size:12px;color:var(--danger);margin-top:3px;">Note: ${esc(r.review_notes)}</div>` : ""}
+                            </div>
+                          </div>
+                        </td>
+                        <td>${statusBadge(r.status)}</td>
+                        <td>${esc(r.release_date)}</td>
+                        <td><span class="badge ${sCls}">${score}% QC</span></td>
+                        <td><strong>${num(r.total_streams)}</strong> streams<br><span style="font-size:12px;color:var(--ink-muted)">${num(r.presave_count)} pre-saves</span></td>
+                        <td>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <a class="btn btn-secondary btn-sm" href="${smartUrl}" target="_blank">Smart Link ↗</a>
+                            ${r.status === "draft" || r.status === "rejected"
+                              ? `<button class="btn btn-secondary btn-sm" data-paction="edit" data-id="${esc(r.id)}">Edit</button>
+                                 <button class="btn btn-primary btn-sm" data-paction="submit" data-id="${esc(r.id)}">Submit</button>
+                                 <button class="btn btn-danger btn-sm" data-paction="delete" data-id="${esc(r.id)}">Delete</button>`
+                              : ""}
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table></div>`
+            : `<div class="empty-state">You haven't uploaded any releases yet! Click <strong>+ Submit New Release</strong> to drop your first single, EP, or album.</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderWizard() {
+    const d = state.wizardDraft || (state.wizardDraft = defaultDraft());
+    const { genres, dsps, artist } = state.me;
+    const step = state.wizardStep;
+    const qc = state.wizardQC;
+
+    let stepHtml = "";
+    if (step === 1) {
+      stepHtml = `
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:14px;">1. Release Details</h2>
+          <div class="form-grid">
+            <div class="field full">
+              <label>Release Title *</label>
+              <input type="text" id="pwTitle" value="${esc(d.title)}" placeholder="e.g., Midnight Highway" />
+            </div>
+            <div class="field">
+              <label>Primary Artist</label>
+              <input type="text" value="${esc(artist.name)}" disabled />
+            </div>
+            <div class="field">
+              <label>Format</label>
+              <select id="pwType">
+                <option value="single" ${d.release_type === "single" ? "selected" : ""}>Single (1–3 tracks)</option>
+                <option value="ep" ${d.release_type === "ep" ? "selected" : ""}>EP (4–6 tracks)</option>
+                <option value="album" ${d.release_type === "album" ? "selected" : ""}>Album (7+ tracks)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Primary Genre</label>
+              <select id="pwGenre">
+                ${genres.map((g) => `<option value="${esc(g)}" ${g === d.genre ? "selected" : ""}>${esc(g)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>Release Date *</label>
+              <input type="date" id="pwDate" value="${esc(d.release_date)}" />
+            </div>
+            <div class="field">
+              <label>UPC (optional — auto-assigned if blank)</label>
+              <input type="text" id="pwUpc" value="${esc(d.upc)}" placeholder="12–13 digits or auto" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:20px;">
+                <input type="checkbox" id="pwExplicit" ${d.explicit ? "checked" : ""} /> Explicit Lyrics
+              </label>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (step === 2) {
+      const am = d.artwork_meta || {};
+      stepHtml = `
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:6px;">2. Cover Art (3000×3000 RGB PNG/JPEG)</h2>
+          <p class="card-sub" style="margin-bottom:14px;">Verified automatically for square ratio &amp; high-resolution DSP compliance.</p>
+          <div class="upload-zone">
+            <img class="cover-preview-lg" src="${esc(d.cover_url || "/uploads/demo_cover_midnight.png")}" alt="" />
+            <div style="flex:1;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                <input type="file" id="pwCoverFile" accept="image/png,image/jpeg" />
+                <button class="btn btn-soft btn-sm" id="pwDemoCover">Use Sample 3000×3000 Cover</button>
+              </div>
+              <div style="font-size:12px;color:var(--ink-muted)">
+                ${d.cover_filename ? `Loaded: <strong>${esc(d.cover_filename)}</strong>${am.width ? ` · ${am.width}×${am.height}px ${esc(am.format || "")}` : ""}` : "No artwork uploaded yet."}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Audio Tracks (WAV / FLAC)</h2>
+              <p class="card-sub">Upload uncompressed WAV or lossless FLAC (≥16-bit / 44.1kHz).</p>
+            </div>
+            <button class="btn btn-soft btn-sm" id="pwAddTrack">+ Add Track</button>
+          </div>
+          ${d.tracks.map((tr, i) => `
+            <div class="track-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong>Track #${i + 1}</strong>
+                ${d.tracks.length > 1 ? `<button class="btn btn-danger btn-sm" data-pdel-trk="${i}">Remove</button>` : ""}
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>Track Title *</label>
+                  <input type="text" data-ptrk-f="title" data-ptrk-i="${i}" value="${esc(tr.title)}" placeholder="Track title" />
+                </div>
+                <div class="field">
+                  <label>ISRC (optional)</label>
+                  <input type="text" data-ptrk-f="isrc" data-ptrk-i="${i}" value="${esc(tr.isrc)}" placeholder="Auto-assigned" />
+                </div>
+                <div class="field full">
+                  <label>Lossless Master</label>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <input type="file" data-ptrk-up="${i}" accept=".wav,.flac,.mp3,audio/*" />
+                    <button class="btn btn-secondary btn-sm" data-ptrk-demo="${i}">Attach Sample 44.1kHz WAV</button>
+                  </div>
+                  ${tr.audio_url ? `<div style="margin-top:8px;"><audio controls src="${esc(tr.audio_url)}" style="height:30px;width:100%;max-width:340px;"></audio></div>` : ""}
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    } else if (step === 3) {
+      const totalPct = d.splits.reduce((s, x) => s + Number(x.percentage || 0), 0);
+      const pctOk = Math.abs(totalPct - 100) < 0.01;
+      stepHtml = `
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:12px;">3. Target Stores (DSPs)</h2>
+          <div class="dsp-grid">
+            ${dsps.map((dsp) => {
+              const sel = d.dsps.includes(dsp.id);
+              return `
+                <label class="dsp-chip ${sel ? "selected" : ""}">
+                  <input type="checkbox" data-pdsp="${esc(dsp.id)}" ${sel ? "checked" : ""} />
+                  <span class="dsp-dot" style="background:${esc(dsp.color)}"></span>
+                  <span>${esc(dsp.name)}</span>
+                </label>
+              `;
+            }).join("")}
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Royalty Splits</h2><p class="card-sub">Splits must total 100%.</p></div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="badge ${pctOk ? "badge-live" : "badge-rejected"}">Total: ${totalPct}%</span>
+              <button class="btn btn-soft btn-sm" id="pwAddSplit">+ Add Collaborator</button>
+            </div>
+          </div>
+          ${d.splits.map((sp, i) => `
+            <div class="split-row">
+              <input type="text" placeholder="Name" data-pspl-f="collaborator_name" data-pspl-i="${i}" value="${esc(sp.collaborator_name)}" />
+              <input type="email" placeholder="Email" data-pspl-f="email" data-pspl-i="${i}" value="${esc(sp.email)}" />
+              <input type="text" placeholder="Role" data-pspl-f="role" data-pspl-i="${i}" value="${esc(sp.role)}" />
+              <input type="number" min="0" max="100" data-pspl-f="percentage" data-pspl-i="${i}" value="${esc(sp.percentage)}" />
+              <button class="btn btn-danger btn-sm" data-pdel-spl="${i}">×</button>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    } else {
+      stepHtml = `
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:8px;">4. Final Check &amp; Submit for Distribution</h2>
+          <p class="card-sub" style="margin-bottom:14px;">Once submitted, your release passes automated QC and enters distribution immediately.</p>
+          <div style="background:#f8fafc;border:1px solid var(--border);border-radius:9px;padding:14px;margin-bottom:16px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
+            <div>Title: <strong>${esc(d.title || "Untitled")}</strong></div>
+            <div>Format: <strong>${esc(d.release_type.toUpperCase())}</strong></div>
+            <div>Release Date: <strong>${esc(d.release_date)}</strong></div>
+            <div>Stores: <strong>${d.dsps.length} DSP(s)</strong></div>
+            <div>Tracks: <strong>${d.tracks.length}</strong></div>
+            <div>Royalty Splits: <strong>${d.splits.length}</strong></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="btn btn-secondary" id="pwSaveDraft">Save Draft</button>
+            <button class="btn btn-primary" id="pwSubmit">Submit Release for Distribution →</button>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stepper">
+        ${[[1, "Details"], [2, "Artwork & Audio"], [3, "Stores & Splits"], [4, "Submit"]].map(([n, l]) => `
+          <button class="step-pill ${step === n ? "active" : ""}" data-pw-step="${n}">
+            <span class="step-num">${n}</span><span>${l}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div class="wizard-layout">
+        <div>
+          ${stepHtml}
+          <div style="display:flex;justify-content:space-between;margin-top:8px;">
+            <button class="btn btn-secondary" id="pwPrev" ${step === 1 ? "disabled" : ""}>← Previous</button>
+            ${step < 4 ? `<button class="btn btn-primary" id="pwNext">Continue →</button>` : ""}
+          </div>
+        </div>
+        <aside class="card">
+          <div class="card-header" style="margin-bottom:10px;">
+            <h3 class="card-title">Live DSP QC Check</h3>
+            <button class="btn btn-secondary btn-sm" id="pwRefQC">Re-check</button>
+          </div>
+          ${
+            qc
+              ? `<div class="qc-score-ring">
+                   <div><div style="font-size:11px;color:var(--ink-muted);font-weight:700;">QC SCORE</div><div style="font-size:22px;font-weight:800;">${qc.score}%</div></div>
+                   <span class="badge ${qc.passed ? "badge-live" : "badge-rejected"}">${qc.passed ? "Ready" : `${qc.error_count} Issue(s)`}</span>
+                 </div>
+                 <div class="qc-list">
+                   ${qc.checks.map((c) => `
+                     <div class="qc-item ${esc(c.status)}">
+                       <div class="qc-item-title"><span>${esc(c.label)}</span><span>${c.status === "pass" ? "✓" : c.status === "warn" ? "!" : "✕"}</span></div>
+                       <div style="margin-top:2px;color:var(--ink-muted)">${esc(c.detail)}</div>
+                     </div>
+                   `).join("")}
+                 </div>`
+              : `<div style="color:var(--ink-muted);font-size:13px;">Inspecting release...</div>`
+          }
+        </aside>
+      </div>
+    `;
+  }
+
+  function renderMyRoyalties() {
+    const { royalties, dsps } = state.me;
+    const dspMap = Object.fromEntries(dsps.map((d) => [d.id, d]));
+    const maxS = Math.max(...royalties.by_dsp.map((x) => x.streams), 1);
+
+    return `
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">My Streams</div><div class="kpi-value">${num(royalties.total_streams)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Lifetime Net</div><div class="kpi-value">${money(royalties.total_net_usd)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Paid Out</div><div class="kpi-value">${money(royalties.total_paid_usd)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Available Balance</div><div class="kpi-value" style="color:var(--success)">${money(royalties.available_balance_usd)}</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:14px;">Streams by Store</h2>
+          ${royalties.by_dsp.map((d) => {
+            const meta = dspMap[d.dsp] || { name: d.dsp, color: "#116DFF" };
+            const pct = Math.max(4, Math.round((d.streams / maxS) * 100));
+            return `
+              <div class="bar-row">
+                <div class="bar-meta"><span>${esc(meta.name)}</span><span>${num(d.streams)} · ${money(d.net_usd)}</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${esc(meta.color)}"></div></div>
+              </div>
+            `;
+          }).join("") || `<div class="empty-state">No streaming statements yet.</div>`}
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:12px;">Withdraw Royalties</h2>
+          <form id="portalPayoutForm" class="auth-stack">
+            <div class="field">
+              <label>Withdrawal Amount (USD)</label>
+              <input type="number" name="amount_usd" step="0.01" min="1" max="${royalties.available_balance_usd}" value="${Math.min(100, royalties.available_balance_usd).toFixed(2)}" required />
+            </div>
+            <div class="field">
+              <label>Payout Method</label>
+              <select name="method">
+                <option>Bank Transfer (ACH)</option>
+                <option>PayPal</option>
+                <option>Wise / International Wire</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-success" ${royalties.available_balance_usd <= 0 ? "disabled" : ""}>Request Payout</button>
+          </form>
+
+          <h3 style="font-size:14px;margin:18px 0 8px;">My Payout History</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Method</th><th>Amount</th><th>Status</th></tr></thead>
+              <tbody>
+                ${royalties.payouts.map((p) => `
+                  <tr>
+                    <td>${esc(p.created_at.slice(0, 10))}</td>
+                    <td>${esc(p.method)}</td>
+                    <td><strong>${money(p.amount_usd)}</strong></td>
+                    <td><span class="badge badge-${p.status === "paid" ? "live" : "in_review"}">${esc(p.status)}</span></td>
+                  </tr>
+                `).join("") || `<tr><td colspan="4" style="color:var(--ink-muted)">No payouts yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMyPresaves() {
+    const { presaves } = state.me;
+    return `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">My Captured Fan Pre-Saves (${presaves.length})</h2>
+            <p class="card-sub">Fans who locked in your releases via your Smart Link &amp; Pre-Save pages.</p>
+          </div>
+          ${presaves.length ? `<button class="btn btn-soft btn-sm" id="btnExportCsv">Download CSV</button>` : ""}
+        </div>
+        ${
+          presaves.length
+            ? `<div class="table-wrap"><table>
+                <thead><tr><th>Fan Name</th><th>Email</th><th>Release</th><th>Preferred DSP</th><th>Date</th></tr></thead>
+                <tbody>
+                  ${presaves.map((p) => `
+                    <tr>
+                      <td>${esc(p.fan_name || "—")}</td>
+                      <td><strong>${esc(p.fan_email)}</strong></td>
+                      <td>${esc(p.release_title)}</td>
+                      <td><span class="badge badge-delivered">${esc(p.preferred_dsp)}</span></td>
+                      <td>${esc(p.created_at.slice(0, 10))}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table></div>`
+            : `<div class="empty-state">Share your release Smart Links to start capturing fan emails &amp; Pre-Saves!</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderProfile() {
+    const { artist, account, genres } = state.me;
+    return `
+      <div class="card" style="max-width:720px;">
+        <h2 class="card-title" style="margin-bottom:4px;">Artist Profile</h2>
+        <p class="card-sub" style="margin-bottom:16px;">Signed in as <strong>${esc(account.email)}</strong></p>
+        <form id="profileForm" class="form-grid">
+          <div class="field full">
+            <label>Artist / Band Name</label>
+            <input type="text" name="name" value="${esc(artist.name)}" required />
+          </div>
+          <div class="field">
+            <label>Primary Genre</label>
+            <select name="genre">
+              ${genres.map((g) => `<option value="${esc(g)}" ${g === artist.genre ? "selected" : ""}>${esc(g)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Instagram Handle</label>
+            <input type="text" name="instagram_handle" value="${esc(artist.instagram_handle || "")}" placeholder="@yourhandle" />
+          </div>
+          <div class="field">
+            <label>Spotify Artist URL</label>
+            <input type="url" name="spotify_url" value="${esc(artist.spotify_url || "")}" placeholder="https://open.spotify.com/artist/..." />
+          </div>
+          <div class="field">
+            <label>Apple Music Artist URL</label>
+            <input type="url" name="apple_music_url" value="${esc(artist.apple_music_url || "")}" placeholder="https://music.apple.com/artist/..." />
+          </div>
+          <div class="field full">
+            <label>Artist Bio</label>
+            <textarea name="bio" rows="3">${esc(artist.bio || "")}</textarea>
+          </div>
+          <div class="field full">
+            <button type="submit" class="btn btn-primary">Save Artist Profile</button>
+          </div>
+        </form>
+      </div>
+    `;
+  }
+
+  function render() {
+    const root = document.getElementById("portalRoot");
+    if (!state.me) {
+      root.innerHTML = renderAuth();
+      bindAuthEvents();
+    } else {
+      root.innerHTML = renderPortal();
+      bindPortalEvents();
+    }
+  }
+
+  function bindAuthEvents() {
+    const showErr = (msg) => {
+      const el = document.getElementById("authError");
+      el.textContent = msg;
+      el.classList.add("show");
+    };
+    document.getElementById("tabLogin").onclick = () => { state.authMode = "login"; render(); };
+    document.getElementById("tabRegister").onclick = () => { state.authMode = "register"; render(); };
+
+    document.getElementById("authForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = Object.fromEntries(new FormData(e.target).entries());
+      const ep = state.authMode === "register" ? "/api/portal/register" : "/api/portal/login";
+      try {
+        const res = await api(`${ep}?instance=${encodeURIComponent(INSTANCE)}`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        saveSession(res.token);
+        await refreshMe();
+        toast(`Welcome, ${res.artist.name}!`, "success");
+      } catch (err) {
+        showErr(err.message);
+      }
+    };
+
+    const demoBtn = document.getElementById("btnDemoLogin");
+    if (demoBtn) {
+      demoBtn.onclick = async () => {
+        try {
+          const res = await api(`/api/portal/login?instance=${encodeURIComponent(INSTANCE)}`, {
+            method: "POST",
+            body: JSON.stringify({ email: "maya@novawave.io", password: "demo1234" }),
+          });
+          saveSession(res.token);
+          await refreshMe();
+          toast("Signed in as demo artist Maya Solis!", "success");
+        } catch (err) {
+          showErr(err.message);
+        }
+      };
+    }
+  }
+
+  async function runLiveQC() {
+    if (!state.wizardDraft) return;
+    try {
+      const res = await api("/api/portal/qc-preview", {
+        method: "POST",
+        body: JSON.stringify(state.wizardDraft),
+      });
+      state.wizardQC = res.qc_report;
+      if (state.view === "wizard") render();
+    } catch (err) { console.error(err); }
+  }
+
+  function syncStep1() {
+    const d = state.wizardDraft;
+    if (!d || state.wizardStep !== 1) return;
+    const g = (id) => document.getElementById(id);
+    if (g("pwTitle")) d.title = g("pwTitle").value;
+    if (g("pwType")) d.release_type = g("pwType").value;
+    if (g("pwGenre")) d.genre = g("pwGenre").value;
+    if (g("pwDate")) d.release_date = g("pwDate").value;
+    if (g("pwUpc")) d.upc = g("pwUpc").value;
+    if (g("pwExplicit")) d.explicit = g("pwExplicit").checked;
+  }
+
+  function bindPortalEvents() {
+    document.querySelectorAll("[data-pview]").forEach((b) => {
+      b.onclick = () => setView(b.dataset.pview);
+    });
+    const tNew = document.getElementById("btnTopNew");
+    if (tNew) tNew.onclick = () => setView("wizard");
+    const cNew = document.getElementById("btnCardNew");
+    if (cNew) cNew.onclick = () => setView("wizard");
+    const out = document.getElementById("btnLogout");
+    if (out) {
+      out.onclick = async () => {
+        try { await api("/api/portal/logout", { method: "POST", body: "{}" }); } catch {}
+        clearSession();
+        render();
+      };
+    }
+
+    document.querySelectorAll("[data-paction]").forEach((btn) => {
+      btn.onclick = async () => {
+        const act = btn.dataset.paction;
+        const id = btn.dataset.id;
+        try {
+          if (act === "edit") {
+            const rel = state.me.releases.find((r) => r.id === id);
+            if (!rel) return;
+            state.editingReleaseId = id;
+            state.wizardDraft = JSON.parse(JSON.stringify(rel));
+            state.wizardStep = 1;
+            setView("wizard", { keepDraft: true });
+          } else if (act === "submit") {
+            const res = await api(`/api/portal/releases/${encodeURIComponent(id)}/submit`, { method: "POST", body: "{}" });
+            toast(res.message || "Release submitted!", "success");
+            await refreshMe();
+          } else if (act === "delete") {
+            await api(`/api/portal/releases/${encodeURIComponent(id)}`, { method: "DELETE" });
+            toast("Draft deleted.", "success");
+            await refreshMe();
+          }
+        } catch (err) { toast(err.message, "error"); }
+      };
+    });
+
+    if (state.view === "wizard") {
+      document.querySelectorAll("[data-pw-step]").forEach((b) => {
+        b.onclick = () => { syncStep1(); state.wizardStep = Number(b.dataset.pwStep); render(); runLiveQC(); };
+      });
+      const prev = document.getElementById("pwPrev");
+      if (prev) prev.onclick = () => { syncStep1(); state.wizardStep = Math.max(1, state.wizardStep - 1); render(); runLiveQC(); };
+      const next = document.getElementById("pwNext");
+      if (next) next.onclick = () => { syncStep1(); state.wizardStep = Math.min(4, state.wizardStep + 1); render(); runLiveQC(); };
+      const rq = document.getElementById("pwRefQC");
+      if (rq) rq.onclick = () => { syncStep1(); runLiveQC(); };
+
+      const cf = document.getElementById("pwCoverFile");
+      if (cf) {
+        cf.onchange = async () => {
+          const file = cf.files[0];
+          if (!file) return;
+          const fd = new FormData();
+          fd.append("file", file);
+          try {
+            const res = await api("/api/portal/uploads/artwork", { method: "POST", body: fd });
+            state.wizardDraft.cover_filename = res.filename;
+            state.wizardDraft.cover_url = res.url;
+            state.wizardDraft.artwork_meta = res.meta;
+            toast(`Artwork verified: ${res.meta.width || "?"}×${res.meta.height || "?"}px`, "success");
+            await runLiveQC();
+          } catch (err) { toast(err.message, "error"); }
+        };
+      }
+      const dc = document.getElementById("pwDemoCover");
+      if (dc) {
+        dc.onclick = () => {
+          state.wizardDraft.cover_filename = "demo_cover_solar.png";
+          state.wizardDraft.cover_url = "/uploads/demo_cover_solar.png";
+          toast("Attached verified 3000×3000 cover.", "success");
+          runLiveQC();
+        };
+      }
+      const at = document.getElementById("pwAddTrack");
+      if (at) at.onclick = () => { state.wizardDraft.tracks.push({ title: "", isrc: "", explicit: false, audio_filename: "", audio_url: "", audio_meta: {} }); render(); };
+      document.querySelectorAll("[data-pdel-trk]").forEach((b) => {
+        b.onclick = () => { state.wizardDraft.tracks.splice(Number(b.dataset.pdelTrk), 1); render(); runLiveQC(); };
+      });
+      document.querySelectorAll("[data-ptrk-f]").forEach((inp) => {
+        inp.oninput = () => { state.wizardDraft.tracks[Number(inp.dataset.ptrkI)][inp.dataset.ptrkF] = inp.value; };
+      });
+      document.querySelectorAll("[data-ptrk-up]").forEach((inp) => {
+        inp.onchange = async () => {
+          const idx = Number(inp.dataset.ptrkUp);
+          const file = inp.files[0];
+          if (!file) return;
+          const fd = new FormData();
+          fd.append("file", file);
+          try {
+            const res = await api("/api/portal/uploads/audio", { method: "POST", body: fd });
+            const tr = state.wizardDraft.tracks[idx];
+            tr.audio_filename = res.filename;
+            tr.audio_url = res.url;
+            tr.audio_meta = res.meta;
+            if (!tr.title) tr.title = file.name.replace(/\.[^.]+$/, "");
+            toast(`Audio checked: ${res.meta.format || "Audio"}`, "success");
+            await runLiveQC();
+          } catch (err) { toast(err.message, "error"); }
+        };
+      });
+      document.querySelectorAll("[data-ptrk-demo]").forEach((b) => {
+        b.onclick = () => {
+          const idx = Number(b.dataset.ptrkDemo);
+          const tr = state.wizardDraft.tracks[idx];
+          tr.audio_filename = "demo_neon_horizon.wav";
+          tr.audio_url = "/uploads/demo_neon_horizon.wav";
+          if (!tr.title) tr.title = state.wizardDraft.title || `Track ${idx + 1}`;
+          toast("Attached verified 44.1kHz WAV master.", "success");
+          runLiveQC();
+        };
+      });
+      document.querySelectorAll("[data-pdsp]").forEach((cb) => {
+        cb.onchange = () => {
+          const s = new Set(state.wizardDraft.dsps);
+          if (cb.checked) s.add(cb.dataset.pdsp); else s.delete(cb.dataset.pdsp);
+          state.wizardDraft.dsps = Array.from(s);
+          render();
+          runLiveQC();
+        };
+      });
+      const as = document.getElementById("pwAddSplit");
+      if (as) as.onclick = () => { state.wizardDraft.splits.push({ collaborator_name: "", email: "", role: "Producer", percentage: 0 }); render(); };
+      document.querySelectorAll("[data-pdel-spl]").forEach((b) => {
+        b.onclick = () => { state.wizardDraft.splits.splice(Number(b.dataset.pdelSpl), 1); render(); runLiveQC(); };
+      });
+      document.querySelectorAll("[data-pspl-f]").forEach((inp) => {
+        inp.oninput = () => {
+          const idx = Number(inp.dataset.psplI);
+          const f = inp.dataset.psplF;
+          state.wizardDraft.splits[idx][f] = f === "percentage" ? Number(inp.value || 0) : inp.value;
+        };
+        inp.onblur = () => { render(); runLiveQC(); };
+      });
+
+      const sd = document.getElementById("pwSaveDraft");
+      if (sd) {
+        sd.onclick = async () => {
+          try {
+            const path = state.editingReleaseId ? `/api/portal/releases/${encodeURIComponent(state.editingReleaseId)}` : "/api/portal/releases";
+            const method = state.editingReleaseId ? "PUT" : "POST";
+            await api(path, { method, body: JSON.stringify(state.wizardDraft) });
+            toast("Saved as draft!", "success");
+            await refreshMe();
+            setView("releases");
+          } catch (err) { toast(err.message, "error"); }
+        };
+      }
+      const sub = document.getElementById("pwSubmit");
+      if (sub) {
+        sub.onclick = async () => {
+          try {
+            const path = state.editingReleaseId ? `/api/portal/releases/${encodeURIComponent(state.editingReleaseId)}` : "/api/portal/releases";
+            const method = state.editingReleaseId ? "PUT" : "POST";
+            const saved = await api(path, { method, body: JSON.stringify(state.wizardDraft) });
+            const res = await api(`/api/portal/releases/${encodeURIComponent(saved.release.id)}/submit`, { method: "POST", body: "{}" });
+            toast(res.message || "Release submitted for distribution!", "success");
+            await refreshMe();
+            setView("releases");
+          } catch (err) { toast(err.message, "error"); runLiveQC(); }
+        };
+      }
+    }
+
+    const pf = document.getElementById("portalPayoutForm");
+    if (pf) {
+      pf.onsubmit = async (e) => {
+        e.preventDefault();
+        const payload = Object.fromEntries(new FormData(pf).entries());
+        try {
+          await api("/api/portal/payouts", { method: "POST", body: JSON.stringify(payload) });
+          toast("Payout requested!", "success");
+          await refreshMe();
+        } catch (err) { toast(err.message, "error"); }
+      };
+    }
+
+    const prof = document.getElementById("profileForm");
+    if (prof) {
+      prof.onsubmit = async (e) => {
+        e.preventDefault();
+        const payload = Object.fromEntries(new FormData(prof).entries());
+        try {
+          await api("/api/portal/profile", { method: "PATCH", body: JSON.stringify(payload) });
+          toast("Artist profile saved!", "success");
+          await refreshMe();
+        } catch (err) { toast(err.message, "error"); }
+      };
+    }
+
+    const expCsv = document.getElementById("btnExportCsv");
+    if (expCsv) {
+      expCsv.onclick = () => {
+        const rows = [["Fan Name", "Email", "Release", "Preferred DSP", "Date"]];
+        for (const p of state.me.presaves) {
+          rows.push([p.fan_name || "", p.fan_email, p.release_title, p.preferred_dsp, p.created_at.slice(0, 10)]);
+        }
+        const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+        const blob = new Blob([csv], { type: "text/csv" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "soundbridge_presaves.csv";
+        a.click();
+      };
+    }
+  }
+
+  init().catch((err) => {
+    document.getElementById("portalRoot").innerHTML = `<div style="padding:40px;text-align:center;">Error: ${esc(err.message)}</div>`;
+  });
+})();
+
+  </script>
+</body>
+</html>
