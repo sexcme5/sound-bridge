@@ -10,6 +10,7 @@ STATIC_DIR = BASE_DIR / "static"
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "soundbridge.db")))
 
 APP_NAME = os.environ.get("APP_NAME", "SoundBridge")
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@soundbridge.app")
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8085"))
 PUBLIC_BASE_URL = (

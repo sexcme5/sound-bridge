@@ -19,6 +19,7 @@ import config
 from adapters import get_adapter, list_adapters
 from database import Database
 from ddex_exporter import generate_ddex_ern_xml
+from legal_pages import render_privacy_page, render_support_page, render_terms_page
 from qc_validator import inspect_audio_file, inspect_image_file, validate_release_qc
 from wix_auth import (
     build_wix_oauth_install_url,
@@ -239,6 +240,12 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             return self._serve_file(config.STATIC_DIR / "widget.html")
         if path in ("/widget-settings", "/widget-settings/"):
             return self._serve_file(config.STATIC_DIR / "widget-settings.html")
+        if path in ("/privacy", "/privacy/"):
+            return self._send_bytes(render_privacy_page().encode("utf-8"), "text/html; charset=utf-8")
+        if path in ("/terms", "/terms/"):
+            return self._send_bytes(render_terms_page().encode("utf-8"), "text/html; charset=utf-8")
+        if path in ("/support", "/support/"):
+            return self._send_bytes(render_support_page().encode("utf-8"), "text/html; charset=utf-8")
 
         # Static & uploaded assets
         if path.startswith("/static/"):
