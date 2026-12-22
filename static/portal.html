@@ -396,7 +396,12 @@ body {
                 <li><span class="perk-dot">✓</span> Transparent royalty splits &amp; payout tracking</li>
               </ul>
             </div>
-            <div style="font-size:12px;opacity:.75;margin-top:26px;">Powered by ${esc(cfg.app_name || "SoundBridge")}</div>
+            <div style="font-size:12px;opacity:.75;margin-top:26px;">
+              Powered by ${esc(cfg.app_name || "SoundBridge")} ·
+              <a href="/terms" target="_blank" style="color:#fff;">Terms</a> ·
+              <a href="/privacy" target="_blank" style="color:#fff;">Privacy</a> ·
+              <a href="/support" target="_blank" style="color:#fff;">Support</a>
+            </div>
           </div>
 
           <div class="auth-form-pane">
@@ -503,6 +508,14 @@ body {
       </nav>
 
       <main class="portal-main">${bodyHtml}</main>
+      <footer style="max-width:1160px;margin:0 auto 28px;padding:0 22px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--ink-muted);">
+        <span>Powered by SoundBridge</span>
+        <span style="display:flex;gap:14px;">
+          <a href="/terms" target="_blank" style="color:var(--ink-muted);">Terms of Service</a>
+          <a href="/privacy" target="_blank" style="color:var(--ink-muted);">Privacy Policy</a>
+          <a href="/support" target="_blank" style="color:var(--ink-muted);">Support</a>
+        </span>
+      </footer>
     `;
   }
 
@@ -593,7 +606,8 @@ body {
 
   function renderWizard() {
     const d = state.wizardDraft || (state.wizardDraft = defaultDraft());
-    const { genres, dsps, artist } = state.me;
+    const { genres, dsps, artist, sandbox } = state.me;
+    const isSandbox = Boolean(sandbox);
     const step = state.wizardStep;
     const qc = state.wizardQC;
 
@@ -652,7 +666,7 @@ body {
             <div style="flex:1;">
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
                 <input type="file" id="pwCoverFile" accept="image/png,image/jpeg" />
-                <button class="btn btn-soft btn-sm" id="pwDemoCover">Use Sample 3000×3000 Cover</button>
+                ${isSandbox ? `<button class="btn btn-soft btn-sm" id="pwDemoCover">Use Sample 3000×3000 Cover</button>` : ""}
               </div>
               <div style="font-size:12px;color:var(--ink-muted)">
                 ${d.cover_filename ? `Loaded: <strong>${esc(d.cover_filename)}</strong>${am.width ? ` · ${am.width}×${am.height}px ${esc(am.format || "")}` : ""}` : "No artwork uploaded yet."}
@@ -687,7 +701,7 @@ body {
                   <label>Lossless Master</label>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                     <input type="file" data-ptrk-up="${i}" accept=".wav,.flac,.mp3,audio/*" />
-                    <button class="btn btn-secondary btn-sm" data-ptrk-demo="${i}">Attach Sample 44.1kHz WAV</button>
+                    ${isSandbox ? `<button class="btn btn-secondary btn-sm" data-ptrk-demo="${i}">Attach Sample 44.1kHz WAV</button>` : ""}
                   </div>
                   ${tr.audio_url ? `<div style="margin-top:8px;"><audio controls src="${esc(tr.audio_url)}" style="height:30px;width:100%;max-width:340px;"></audio></div>` : ""}
                 </div>
@@ -747,6 +761,10 @@ body {
             <div>Tracks: <strong>${d.tracks.length}</strong></div>
             <div>Royalty Splits: <strong>${d.splits.length}</strong></div>
           </div>
+          <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:9px;background:#f0f6ff;border:1px solid #bfdbfe;margin-bottom:16px;font-size:12.5px;font-weight:500;cursor:pointer;">
+            <input type="checkbox" id="pwAgreeTerms" style="margin-top:3px;" />
+            <span>I confirm I own or hold written licenses for 100% of the audio masters, samples, and artwork, will not engage in artificial streaming, and agree to the <a href="/terms" target="_blank">Terms of Service</a> &amp; <a href="/privacy" target="_blank">Privacy Policy</a>.</span>
+          </label>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn btn-secondary" id="pwSaveDraft">Save Draft</button>
             <button class="btn btn-primary" id="pwSubmit">Submit Release for Distribution →</button>
@@ -1173,6 +1191,11 @@ body {
       const sub = document.getElementById("pwSubmit");
       if (sub) {
         sub.onclick = async () => {
+          const agree = document.getElementById("pwAgreeTerms");
+          if (agree && !agree.checked) {
+            toast("Please confirm rights ownership & agree to the Terms of Service first.", "error");
+            return;
+          }
           try {
             const path = state.editingReleaseId ? `/api/portal/releases/${encodeURIComponent(state.editingReleaseId)}` : "/api/portal/releases";
             const method = state.editingReleaseId ? "PUT" : "POST";
