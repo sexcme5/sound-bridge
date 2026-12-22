@@ -373,7 +373,8 @@
   // ---- VIEW 3: RELEASE SUBMISSION WIZARD ----
   function renderWizard() {
     const d = state.wizardDraft || (state.wizardDraft = defaultDraft());
-    const { artists, genres, dsps, adapters, tenant } = state.data;
+    const { artists, genres, dsps, adapters, tenant, wix_context } = state.data;
+    const isSandbox = Boolean(wix_context?.sandbox);
     const step = state.wizardStep;
 
     const stepHtml = (() => {
@@ -384,9 +385,13 @@
             <div class="form-grid">
               <div class="field">
                 <label>Primary Artist *</label>
-                <select id="wizArtist">
-                  ${artists.map((a) => `<option value="${esc(a.id)}" ${a.id === d.artist_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
-                </select>
+                ${
+                  artists.length
+                    ? `<select id="wizArtist">
+                         ${artists.map((a) => `<option value="${esc(a.id)}" ${a.id === d.artist_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
+                       </select>`
+                    : `<input type="text" id="wizArtistName" value="${esc(d.artist_name || "")}" placeholder="Enter your Artist / Band Name" />`
+                }
               </div>
               <div class="field">
                 <label>Release Format</label>
@@ -443,7 +448,7 @@
               <div style="flex:1;">
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
                   <input type="file" id="wizCoverFile" accept="image/png,image/jpeg" />
-                  <button class="btn btn-soft btn-sm" id="wizUseDemoCover">Use Verified 3000×3000 Demo Cover</button>
+                  ${isSandbox ? `<button class="btn btn-soft btn-sm" id="wizUseDemoCover">Use Verified 3000×3000 Demo Cover</button>` : ""}
                 </div>
                 <div style="font-size:12.5px;color:var(--ink-muted)">
                   ${
@@ -483,7 +488,7 @@
                     <label>Audio Master (WAV / FLAC)</label>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                       <input type="file" data-trk-upload="${i}" accept=".wav,.flac,.mp3,audio/*" />
-                      <button class="btn btn-secondary btn-sm" data-trk-demo="${i}">Attach Verified 44.1kHz WAV Demo</button>
+                      ${isSandbox ? `<button class="btn btn-secondary btn-sm" data-trk-demo="${i}">Attach Verified 44.1kHz WAV Demo</button>` : ""}
                     </div>
                     ${
                       tr.audio_filename
@@ -548,8 +553,9 @@
       // Step 4: Final Review & Deliver
       return `
         <div class="card">
-          <h2 class="card-title" style="margin-bottom:6px;">4. Choose Delivery Pipeline &amp; Submit</h2>
-          <p class="card-sub" style="margin-bottom:14px;">Deliver immediately in Sandbox mode, route to your Concierge QC Queue, or dispatch via a connected white-label API.</p>
+          <h2 class="card-title" style="margin-bottom:6px;">4. Final Review &amp; Submit for Distribution</h2>
+          <p class="card-sub" style="margin-bottom:14px;">${isSandbox ? "Deliver immediately in Sandbox mode, route to your Concierge QC Queue, or dispatch via a connected white-label API." : "Once submitted, your release passes automated technical QC and enters our global DSP review &amp; distribution pipeline."}</p>
+          ${isSandbox ? `
           <div class="field" style="margin-bottom:16px;">
             <label>DSP Delivery Adapter for this release</label>
             <select id="wizSubmitAdapter">
@@ -559,7 +565,7 @@
                 </option>
               `).join("")}
             </select>
-          </div>
+          </div>` : ""}
           <div style="background:#f8fafc;border:1px solid var(--border);border-radius:9px;padding:14px;margin-bottom:16px;">
             <strong>Release Summary</strong>
             <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
@@ -571,6 +577,10 @@
               <div>Royalty Splits: <strong>${d.splits.length} collaborator(s)</strong></div>
             </div>
           </div>
+          <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:9px;background:#f0f6ff;border:1px solid #bfdbfe;margin-bottom:16px;font-size:12.5px;font-weight:500;cursor:pointer;">
+            <input type="checkbox" id="wizAgreeTerms" style="margin-top:3px;" />
+            <span>I confirm I own or hold written licenses for 100% of the audio masters, samples, and artwork, will not engage in artificial streaming, and agree to the <a href="/terms" target="_blank">Terms of Service</a> &amp; <a href="/privacy" target="_blank">Privacy Policy</a>.</span>
+          </label>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn btn-secondary" id="wizSaveDraft">Save as Draft</button>
             <button class="btn btn-primary" id="wizSubmitDeliver">Run QC &amp; Distribute Release →</button>
@@ -640,6 +650,7 @@
   // ---- VIEW 4: ARTISTS ROSTER ----
   function renderArtists() {
     const { artists, genres, current_plan } = state.data;
+    const hasDemo = artists.some((a) => a.name === "Maya Solis" || a.name === "Kairo & The Echoes");
     return `
       <div class="grid-2">
         <div class="card">
@@ -648,6 +659,7 @@
               <h2 class="card-title">Artist Roster</h2>
               <p class="card-sub">${artists.length} of ${current_plan.max_artists} roster slots used (${esc(current_plan.name)})</p>
             </div>
+            ${hasDemo ? `<button class="btn btn-secondary btn-sm" id="btnClearDemo">Clear Demo Artists</button>` : ""}
           </div>
           ${artists.map((a) => `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
@@ -684,7 +696,7 @@
             </div>
             <div class="field full">
               <label>Spotify Artist Profile URL (optional)</label>
-              <input type="url" name="spotify_url" placeholder="https://open.spotify.com/artist/..." />
+              <input type="text" name="spotify_url" placeholder="https://open.spotify.com/artist/..." />
             </div>
             <div class="field full">
               <label>Short Bio</label>
@@ -701,7 +713,8 @@
 
   // ---- VIEW 5: ROYALTIES & SPLITS ----
   function renderRoyalties() {
-    const { royalties, current_plan } = state.data;
+    const { royalties, current_plan, wix_context } = state.data;
+    const isSandbox = Boolean(wix_context?.sandbox);
     return `
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -730,7 +743,7 @@
               <h2 class="card-title">Collaborator Royalty Splits</h2>
               <p class="card-sub">Calculated automatically from each release's split sheet</p>
             </div>
-            <button class="btn btn-soft btn-sm" id="btnSimulateRoyalties">+ Simulate Monthly Statement</button>
+            ${isSandbox ? `<button class="btn btn-soft btn-sm" id="btnSimulateRoyalties">+ Simulate Monthly Statement</button>` : ""}
           </div>
           <div class="table-wrap">
             <table>
@@ -873,42 +886,56 @@
   function renderSettings() {
     const { tenant, plans, adapters, public_base_url, presaves, wix_context } = state.data;
     const base = window.location.origin || public_base_url;
+    const isSandbox = Boolean(wix_context?.sandbox);
+    const activeAdapterObj = adapters.find((a) => a.id === tenant.dsp_adapter) || { name: tenant.dsp_adapter.toUpperCase() };
     return `
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Pluggable DSP Delivery Backend</h2>
-            <p class="card-sub">Switch cleanly between instant Sandbox simulation, manual Concierge Queue, or white-label aggregator APIs.</p>
-          </div>
-        </div>
-        <div class="grid-2">
-          ${adapters.map((ad) => {
-            const active = tenant.dsp_adapter === ad.id;
-            return `
-              <div class="plan-card ${active ? "active" : ""}">
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                    <strong>${esc(ad.name)}</strong>
-                    <span class="badge ${ad.configured ? "badge-live" : "badge-in_review"}">${ad.configured ? "Ready" : "Needs API Key"}</span>
-                  </div>
-                  <p style="font-size:12.5px;color:var(--ink-muted);margin:8px 0 14px;">${esc(ad.description)}</p>
-                </div>
-                <button class="btn ${active ? "btn-primary" : "btn-secondary"} btn-sm" data-set-adapter="${esc(ad.id)}" ${active ? "disabled" : ""}>
-                  ${active ? "Active Delivery Backend" : "Use This Adapter"}
-                </button>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      </div>
+      ${
+        isSandbox
+          ? `<div class="card">
+               <div class="card-header">
+                 <div>
+                   <h2 class="card-title">Pluggable DSP Delivery Backend (Sandbox Controls)</h2>
+                   <p class="card-sub">Switch cleanly between instant Sandbox simulation, manual Concierge Queue, or white-label aggregator APIs.</p>
+                 </div>
+               </div>
+               <div class="grid-2">
+                 ${adapters.map((ad) => {
+                   const active = tenant.dsp_adapter === ad.id;
+                   return `
+                     <div class="plan-card ${active ? "active" : ""}">
+                       <div>
+                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                           <strong>${esc(ad.name)}</strong>
+                           <span class="badge ${ad.configured ? "badge-live" : "badge-in_review"}">${ad.configured ? "Ready" : "Needs API Key"}</span>
+                         </div>
+                         <p style="font-size:12.5px;color:var(--ink-muted);margin:8px 0 14px;">${esc(ad.description)}</p>
+                       </div>
+                       <button class="btn ${active ? "btn-primary" : "btn-secondary"} btn-sm" data-set-adapter="${esc(ad.id)}" ${active ? "disabled" : ""}>
+                         ${active ? "Active Delivery Backend" : "Use This Adapter"}
+                       </button>
+                     </div>
+                   `;
+                 }).join("")}
+               </div>
+             </div>`
+          : `<div class="card">
+               <div class="card-header" style="margin-bottom:0;">
+                 <div>
+                   <h2 class="card-title">Global DSP Distribution Pipeline</h2>
+                   <p class="card-sub">Active fulfillment mode: <strong>${esc(activeAdapterObj.name)}</strong> · Automated WAV/FLAC &amp; 3000×3000 QC enabled.</p>
+                 </div>
+                 <span class="badge badge-live">Live Production</span>
+               </div>
+             </div>`
+      }
 
       <div class="card">
         <div class="card-header">
           <div>
             <h2 class="card-title">Wix App Market Billing Plans</h2>
-            <p class="card-sub">Active credits: <strong>${tenant.credits}</strong> · In production these sync automatically via Wix Billing Webhooks.</p>
+            <p class="card-sub">${isSandbox ? `Active credits: <strong>${tenant.credits}</strong> · Sandbox plan switcher active.` : `Your subscription is managed securely through <strong>Wix App Market Billing</strong>.`}</p>
           </div>
-          <button class="btn btn-soft btn-sm" id="btnBuyCredit">+ Add 1 Release Credit ($19)</button>
+          ${isSandbox ? `<button class="btn btn-soft btn-sm" id="btnBuyCredit">+ Add 1 Release Credit ($19)</button>` : ""}
         </div>
         <div class="grid-3">
           ${plans.map((p) => {
@@ -929,9 +956,15 @@
                     <li>Smart Link &amp; Pre-Save Wix Widget</li>
                   </ul>
                 </div>
-                <button class="btn ${active ? "btn-secondary" : "btn-primary"} btn-sm" data-set-plan="${esc(p.id)}" ${active ? "disabled" : ""}>
-                  ${active ? "Active Plan" : "Switch Plan (Sandbox)"}
-                </button>
+                ${
+                  isSandbox
+                    ? `<button class="btn ${active ? "btn-secondary" : "btn-primary"} btn-sm" data-set-plan="${esc(p.id)}" ${active ? "disabled" : ""}>
+                         ${active ? "Active Plan" : "Switch Plan (Sandbox)"}
+                       </button>`
+                    : `<button class="btn ${active ? "btn-secondary" : "btn-soft"} btn-sm" disabled>
+                         ${active ? "Current Wix Plan" : "Upgrade in Wix Manage Apps"}
+                       </button>`
+                }
               </div>
             `;
           }).join("")}
@@ -939,15 +972,9 @@
       </div>
 
       <div class="card">
-        <h2 class="card-title" style="margin-bottom:6px;">Wix Developers Center Endpoints</h2>
-        <p class="card-sub" style="margin-bottom:12px;">Paste these URLs when registering your app at <strong>dev.wix.com</strong> (replace localhost with your deployed HTTPS domain).</p>
-        <div class="code-box">Dashboard Page URL   : ${esc(base)}/dashboard
-Site Widget URL      : ${esc(base)}/widget
-Widget Settings URL  : ${esc(base)}/widget-settings
-OAuth App URL        : ${esc(base)}/api/wix/install
-OAuth Redirect URL   : ${esc(base)}/api/wix/callback
-Webhooks URL         : ${esc(base)}/api/wix/webhooks
-Current Wix Instance : ${esc(wix_context.instanceId)} (Sandbox: ${wix_context.sandbox})</div>
+        <h2 class="card-title" style="margin-bottom:6px;">Public Artist Portal &amp; Smart Link Embed Code</h2>
+        <p class="card-sub" style="margin-bottom:12px;">Paste this HTML code into any Wix Editor <strong>Embed Code</strong> element to launch your public Artist Portal on your site.</p>
+        <div class="code-box">&lt;iframe src="${esc(base)}/portal?instance=${esc(wix_context.instanceId)}" width="100%" height="920" style="border:0;border-radius:14px;" allow="autoplay"&gt;&lt;/iframe&gt;</div>
       </div>
 
       <div class="card">
@@ -993,6 +1020,7 @@ Current Wix Instance : ${esc(wix_context.instanceId)} (Sandbox: ${wix_context.sa
     if (state.wizardStep === 1) {
       const g = (id) => document.getElementById(id);
       if (g("wizArtist")) d.artist_id = g("wizArtist").value;
+      if (g("wizArtistName")) d.artist_name = g("wizArtistName").value;
       if (g("wizType")) d.release_type = g("wizType").value;
       if (g("wizTitle")) d.title = g("wizTitle").value;
       if (g("wizGenre")) d.genre = g("wizGenre").value;
@@ -1194,6 +1222,11 @@ Current Wix Instance : ${esc(wix_context.instanceId)} (Sandbox: ${wix_context.sa
       const deliverBtn = document.getElementById("wizSubmitDeliver");
       if (deliverBtn) {
         deliverBtn.onclick = async () => {
+          const agree = document.getElementById("wizAgreeTerms");
+          if (agree && !agree.checked) {
+            toast("Please confirm rights ownership & agree to the Terms of Service first.", "error");
+            return;
+          }
           try {
             const chosenAdapter = document.getElementById("wizSubmitAdapter")?.value;
             const path = state.editingReleaseId ? `/api/releases/${encodeURIComponent(state.editingReleaseId)}` : "/api/releases";
@@ -1216,6 +1249,16 @@ Current Wix Instance : ${esc(wix_context.instanceId)} (Sandbox: ${wix_context.sa
     }
 
     // Artists form
+    const clearDemoBtn = document.getElementById("btnClearDemo");
+    if (clearDemoBtn) {
+      clearDemoBtn.onclick = async () => {
+        try {
+          await api("/api/demo/clear", { method: "POST", body: "{}" });
+          toast("Demo artists & sample releases cleared!", "success");
+          await refreshBootstrap();
+        } catch (err) { toast(err.message, "error"); }
+      };
+    }
     const artistForm = document.getElementById("addArtistForm");
     if (artistForm) {
       artistForm.onsubmit = async (e) => {
