@@ -358,6 +358,7 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                     "app_name": config.APP_NAME,
                     "site_name": tenant["site_name"],
                     "instance_id": instance_id,
+                    "sandbox": bool(config.WIX_SANDBOX_MODE),
                     "account": {
                         "id": sess["account_id"],
                         "email": sess["email"],
@@ -388,17 +389,22 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             widget_cfg = self.db.get_widget_config(instance_id)
             plan = config.BILLING_PLANS.get(tenant["plan_id"], config.BILLING_PLANS["free"])
 
+            effective_tenant = dict(tenant)
+            if not config.WIX_SANDBOX_MODE:
+                prod_adapter = config.DEFAULT_DSP_ADAPTER if config.DEFAULT_DSP_ADAPTER != "sandbox" else "concierge"
+                effective_tenant["dsp_adapter"] = prod_adapter
+
             return self._send_json(
                 {
                     "app_name": config.APP_NAME,
                     "public_base_url": config.PUBLIC_BASE_URL,
                     "wix_context": {
                         "instanceId": instance_id,
-                        "sandbox": ctx.get("sandbox", True),
+                        "sandbox": bool(config.WIX_SANDBOX_MODE),
                         "permissions": ctx.get("permissions", "OWNER"),
                         "app_id_configured": bool(config.WIX_APP_ID),
                     },
-                    "tenant": tenant,
+                    "tenant": effective_tenant,
                     "current_plan": plan,
                     "plans": list(config.BILLING_PLANS.values()),
                     "dsps": config.SUPPORTED_DSPS,
@@ -607,7 +613,11 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                         status=422,
                     )
                 tenant = self.db.ensure_tenant(instance_id)
-                adapter = get_adapter(tenant.get("dsp_adapter") or config.DEFAULT_DSP_ADAPTER)
+                if config.WIX_SANDBOX_MODE:
+                    adapter_name = tenant.get("dsp_adapter") or config.DEFAULT_DSP_ADAPTER
+                else:
+                    adapter_name = config.DEFAULT_DSP_ADAPTER if config.DEFAULT_DSP_ADAPTER != "sandbox" else "concierge"
+                adapter = get_adapter(adapter_name)
                 result = adapter.submit_release(rel, rel.get("tracks", []), rel.get("splits", []))
                 if not result.success:
                     return self._send_json({"error": result.message}, status=400)
@@ -674,10 +684,12 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         # Artists
         if path == "/api/artists":
             existing = self.db.list_artists(instance_id)
-            if len(existing) >= int(plan["max_artists"]):
+            demo_names = {"Maya Solis", "Kairo & The Echoes"}
+            real_artists = [a for a in existing if a.get("name") not in demo_names]
+            if len(real_artists) >= int(plan["max_artists"]):
                 return self._send_json(
                     {
-                        "error": f"Your {plan['name']} plan allows up to {plan['max_artists']} artist(s). Upgrade to Label & Agency for multi-artist rosters."
+                        "error": f"Your {plan['name']} plan allows up to {plan['max_artists']} artist(s). Upgrade to Indie Pro or Label & Agency in Wix to add more artists."
                     },
                     status=403,
                 )
@@ -685,6 +697,15 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 return self._send_json({"error": "Artist name is required."}, status=400)
             artist = self.db.create_artist(instance_id, body)
             return self._send_json({"artist": artist}, status=201)
+
+        if path == "/api/demo/clear":
+            demo_names = {"Maya Solis", "Kairo & The Echoes"}
+            removed = 0
+            for art in self.db.list_artists(instance_id):
+                if art.get("name") in demo_names:
+                    if self.db.delete_artist(instance_id, art["id"]):
+                        removed += 1
+            return self._send_json({"ok": True, "removed_artists": removed})
 
         # Live QC preview for unsaved release form
         if path == "/api/releases/qc-preview":
@@ -741,7 +762,10 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 if int(tenant["credits"]) > 0 and rel["status"] == "draft":
                     self.db.update_tenant(instance_id, {"credits": int(tenant["credits"]) - 1})
 
-            adapter_name = body.get("adapter") or tenant.get("dsp_adapter") or config.DEFAULT_DSP_ADAPTER
+            if config.WIX_SANDBOX_MODE:
+                adapter_name = body.get("adapter") or tenant.get("dsp_adapter") or config.DEFAULT_DSP_ADAPTER
+            else:
+                adapter_name = config.DEFAULT_DSP_ADAPTER if config.DEFAULT_DSP_ADAPTER != "sandbox" else "concierge"
             adapter = get_adapter(adapter_name)
             result = adapter.submit_release(rel, rel.get("tracks", []), rel.get("splits", []))
             if not result.success:
@@ -820,8 +844,10 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             )
             return self._send_json({"ok": True, "message": res.message, "release": updated})
 
-        # Simulate monthly DSP royalty statement
+        # Simulate monthly DSP royalty statement (sandbox only)
         if path == "/api/royalties/simulate":
+            if not config.WIX_SANDBOX_MODE:
+                return self._send_json({"error": "Royalty simulation is disabled in production."}, status=403)
             live_rels = [r for r in self.db.list_releases(instance_id) if r["status"] in ("live", "delivered")]
             if not live_rels:
                 return self._send_json({"error": "Publish at least one live release first."}, status=400)
@@ -938,16 +964,22 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             return self._send_json({"error": str(exc)}, status=400)
 
         if path == "/api/tenant":
+            if not config.WIX_SANDBOX_MODE and any(k in body for k in ("dsp_adapter", "plan_id", "add_credits")):
+                return self._send_json(
+                    {"error": "Plan upgrades and delivery backends are managed via Wix Billing in production."},
+                    status=403,
+                )
             updates: Dict[str, Any] = {}
             if "site_name" in body:
                 updates["site_name"] = str(body["site_name"]).strip()
-            if "dsp_adapter" in body:
-                updates["dsp_adapter"] = str(body["dsp_adapter"]).strip().lower()
-            if "plan_id" in body and body["plan_id"] in config.BILLING_PLANS:
-                updates["plan_id"] = body["plan_id"]
-            if "add_credits" in body:
-                cur = self.db.ensure_tenant(instance_id)
-                updates["credits"] = int(cur["credits"]) + max(0, int(body["add_credits"]))
+            if config.WIX_SANDBOX_MODE:
+                if "dsp_adapter" in body:
+                    updates["dsp_adapter"] = str(body["dsp_adapter"]).strip().lower()
+                if "plan_id" in body and body["plan_id"] in config.BILLING_PLANS:
+                    updates["plan_id"] = body["plan_id"]
+                if "add_credits" in body:
+                    cur = self.db.ensure_tenant(instance_id)
+                    updates["credits"] = int(cur["credits"]) + max(0, int(body["add_credits"]))
             tenant = self.db.update_tenant(instance_id, updates)
             plan = config.BILLING_PLANS.get(tenant["plan_id"], config.BILLING_PLANS["free"])
             return self._send_json({"tenant": tenant, "current_plan": plan})

@@ -427,12 +427,22 @@ class Database:
         splits_in = data.get("splits") or []
 
         with self._connect() as conn:
-            artist_id = data.get("artist_id")
+            artist_id = (data.get("artist_id") or "").strip()
             if not artist_id:
                 first_artist = conn.execute(
                     "SELECT id FROM artists WHERE instance_id = ? LIMIT 1", (instance_id,)
                 ).fetchone()
-                artist_id = first_artist["id"] if first_artist else None
+                artist_id = first_artist["id"] if first_artist else ""
+
+        if not artist_id:
+            new_artist_name = (data.get("artist_name") or "My Artist").strip() or "My Artist"
+            created_art = self.create_artist(
+                instance_id,
+                {"name": new_artist_name, "genre": (data.get("genre") or "Pop").strip()},
+            )
+            artist_id = created_art["id"]
+
+        with self._connect() as conn:
             artist_row = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
             artist_name = artist_row["name"] if artist_row else ""
 
