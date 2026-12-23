@@ -1,8 +1,12 @@
 (() => {
+  const BOOT = window.__SOUNDBRIDGE_BOOT__ || {};
   const urlParams = new URLSearchParams(window.location.search);
   const INSTANCE_TOKEN = urlParams.get("instance") || urlParams.get("instanceId") || "demo-wix-site";
-  const SHOPIFY_TOKEN = urlParams.get("shopify_token") || "";
-  const PLATFORM_HINT = urlParams.get("platform") || (SHOPIFY_TOKEN ? "shopify" : "wix");
+  const SHOPIFY_TOKEN = urlParams.get("shopify_token") || BOOT.shopify_token || "";
+  const PLATFORM_HINT =
+    urlParams.get("platform") ||
+    BOOT.platform ||
+    (SHOPIFY_TOKEN || (typeof window.shopify !== "undefined" && window.shopify) ? "shopify" : "wix");
 
   const state = {
     view: "overview",
@@ -14,10 +18,23 @@
     editingReleaseId: null,
   };
 
-  function apiHeaders(isJson = true) {
+  async function apiHeaders(isJson = true) {
     const h = {};
-    if (SHOPIFY_TOKEN) {
-      h["X-Shopify-Token"] = SHOPIFY_TOKEN;
+    if (PLATFORM_HINT === "shopify") {
+      let tok = "";
+      if (window.shopify && typeof window.shopify.idToken === "function") {
+        try {
+          tok = await window.shopify.idToken();
+        } catch {
+          tok = "";
+        }
+      }
+      tok = tok || SHOPIFY_TOKEN;
+      if (tok) {
+        h["Authorization"] = `Bearer ${tok}`;
+      }
+    } else if (SHOPIFY_TOKEN) {
+      h["Authorization"] = `Bearer ${SHOPIFY_TOKEN}`;
     } else {
       h["X-Wix-Instance"] = INSTANCE_TOKEN;
     }
@@ -26,10 +43,11 @@
   }
 
   async function api(path, options = {}) {
+    const baseHeaders = await apiHeaders(!(options.body instanceof FormData));
     const resp = await fetch(path, {
       ...options,
       headers: {
-        ...apiHeaders(!(options.body instanceof FormData)),
+        ...baseHeaders,
         ...(options.headers || {}),
       },
     });
@@ -162,7 +180,12 @@
   };
 
   function render() {
-    const [t, sub] = TITLES[state.view] || ["SoundBridge", ""];
+    const isShopify = state.data?.wix_context?.platform === "shopify" || PLATFORM_HINT === "shopify";
+    let [t, sub] = TITLES[state.view] || ["SoundBridge", ""];
+    if (isShopify && state.view === "settings") {
+      t = "Plans, DSP Delivery & Shopify Embed";
+      sub = "Configure pluggable DSP adapters, Shopify billing tiers, and storefront embeds";
+    }
     document.getElementById("pageTitle").textContent = t;
     document.getElementById("pageSubtitle").textContent = sub;
 
@@ -1379,7 +1402,7 @@
             body: JSON.stringify({ plan_id: b.dataset.shopifyUpgrade }),
           });
           if (res.confirmation_url) {
-            window.top.location.href = res.confirmation_url;
+            window.open(res.confirmation_url, "_top");
           }
         } catch (err) { toast(err.message, "error"); }
       };
