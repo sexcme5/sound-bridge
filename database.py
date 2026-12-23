@@ -281,6 +281,21 @@ class Database:
             row = conn.execute("SELECT * FROM tenants WHERE instance_id = ?", (instance_id,)).fetchone()
             return dict(row)
 
+    def delete_tenant(self, instance_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM tenants WHERE instance_id = ?", (instance_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def delete_presaves_by_email(self, instance_id: str, email: str) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM presaves WHERE instance_id = ? AND LOWER(fan_email) = LOWER(?)",
+                (instance_id, email.strip()),
+            )
+            conn.commit()
+            return cur.rowcount
+
     # ---- Artists ----
     def list_artists(self, instance_id: str) -> List[Dict[str, Any]]:
         with self._connect() as conn:
@@ -1360,3 +1375,66 @@ class Database:
                 "entries": entries,
                 "payouts": payouts,
             }
+
+    # ---- Global Platform Admin Queries (Founder Console) ----
+    def list_all_tenants_overview(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT t.instance_id, t.site_name, t.plan_id, t.credits, t.dsp_adapter,
+                       t.created_at, t.updated_at,
+                       (SELECT COUNT(*) FROM artists a WHERE a.instance_id = t.instance_id) AS artist_count,
+                       (SELECT COUNT(*) FROM releases r WHERE r.instance_id = t.instance_id) AS release_count,
+                       (SELECT COUNT(*) FROM releases r WHERE r.instance_id = t.instance_id AND r.status = 'in_review') AS pending_review_count,
+                       (SELECT COUNT(*) FROM presaves p WHERE p.instance_id = t.instance_id) AS presave_count
+                FROM tenants t
+                ORDER BY t.created_at DESC
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def list_all_releases_global(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            if status:
+                rows = conn.execute(
+                    """
+                    SELECT r.*, t.site_name AS tenant_site_name, t.plan_id AS tenant_plan_id
+                    FROM releases r
+                    JOIN tenants t ON t.instance_id = r.instance_id
+                    WHERE r.status = ?
+                    ORDER BY r.updated_at DESC
+                    """,
+                    (status,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT r.*, t.site_name AS tenant_site_name, t.plan_id AS tenant_plan_id
+                    FROM releases r
+                    JOIN tenants t ON t.instance_id = r.instance_id
+                    ORDER BY CASE WHEN r.status = 'in_review' THEN 0 ELSE 1 END, r.updated_at DESC
+                    """
+                ).fetchall()
+            out = []
+            for row in rows:
+                rel = self._hydrate_release(conn, row)
+                rel["tenant_site_name"] = row["tenant_site_name"]
+                rel["tenant_plan_id"] = row["tenant_plan_id"]
+                out.append(rel)
+            return out
+
+    def list_recent_webhooks(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["payload"] = json.loads(d.pop("payload_json", "{}") or "{}")
+                except Exception:
+                    d["payload"] = {}
+                out.append(d)
+            return out

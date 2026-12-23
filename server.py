@@ -21,6 +21,18 @@ from database import Database
 from ddex_exporter import generate_ddex_ern_xml
 from legal_pages import render_privacy_page, render_support_page, render_terms_page
 from qc_validator import inspect_audio_file, inspect_image_file, validate_release_qc
+from shopify_auth import (
+    build_shopify_oauth_url,
+    create_shopify_billing_subscription,
+    create_shopify_session_token,
+    exchange_shopify_oauth_code,
+    is_valid_shop_domain,
+    normalize_shop_domain,
+    shop_to_instance_id,
+    verify_shopify_hmac,
+    verify_shopify_session_token,
+    verify_shopify_webhook_hmac,
+)
 from wix_auth import (
     build_wix_oauth_install_url,
     exchange_wix_oauth_code,
@@ -70,15 +82,22 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         super().log_message(format, *args)
 
     # ---- Helpers ----
-    def _set_common_headers(self) -> None:
+    def _set_common_headers(self, shop_origin: Optional[str] = None) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Wix-Instance")
-        # Allow embedding inside Wix Dashboard, Wix Editor, Wix Studio, and local preview shell
         self.send_header(
-            "Content-Security-Policy",
-            "frame-ancestors 'self' https://*.wix.com https://*.editorx.com https://*.wixstudio.com https://*.wixsite.com http://localhost:* http://127.0.0.1:*",
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization, X-Wix-Instance, X-Shopify-Token",
         )
+        # Allow embedding inside Wix Dashboard/Editor/Studio AND Shopify Admin/Storefronts
+        if shop_origin and is_valid_shop_domain(shop_origin):
+            csp = f"frame-ancestors https://{normalize_shop_domain(shop_origin)} https://admin.shopify.com 'self'"
+        else:
+            csp = (
+                "frame-ancestors 'self' https://*.wix.com https://*.editorx.com https://*.wixstudio.com "
+                "https://*.wixsite.com https://*.myshopify.com https://admin.shopify.com http://localhost:* http://127.0.0.1:*"
+            )
+        self.send_header("Content-Security-Policy", csp)
 
     def _send_json(self, data: Any, status: int = 200) -> None:
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -95,9 +114,10 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         content_type: str,
         status: int = 200,
         extra_headers: Optional[Dict[str, str]] = None,
+        shop_origin: Optional[str] = None,
     ) -> None:
         self.send_response(status)
-        self._set_common_headers()
+        self._set_common_headers(shop_origin=shop_origin)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         if extra_headers:
@@ -106,7 +126,7 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _serve_file(self, file_path: Path) -> None:
+    def _serve_file(self, file_path: Path, shop_origin: Optional[str] = None) -> None:
         if not file_path.exists() or not file_path.is_file():
             self._send_json({"error": "Not found"}, status=404)
             return
@@ -126,6 +146,7 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             data,
             mime or "application/octet-stream",
             extra_headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"},
+            shop_origin=shop_origin,
         )
 
     def _read_body(self) -> bytes:
@@ -141,6 +162,28 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         return json.loads(raw.decode("utf-8"))
 
     def _resolve_wix_context(self, query: Dict[str, list]) -> Optional[Dict[str, Any]]:
+        # Check Shopify JWT session token first (supports Shopify Embedded Admin seamlessly)
+        shopify_tok = (
+            self.headers.get("X-Shopify-Token")
+            or (query.get("shopify_token") or [None])[0]
+        )
+        if not shopify_tok:
+            auth_hdr = self.headers.get("Authorization") or ""
+            if auth_hdr.lower().startswith("bearer ") and not auth_hdr[7:].strip().startswith("sb_art_"):
+                shopify_tok = auth_hdr[7:].strip()
+
+        if shopify_tok:
+            sctx = verify_shopify_session_token(shopify_tok)
+            if not sctx.get("valid"):
+                self._send_json({"error": sctx.get("error", "Unauthorized Shopify session")}, status=401)
+                return None
+            instance_id = sctx["instanceId"]
+            tenant = self.db.ensure_tenant(instance_id)
+            if tenant["site_name"] == "Nova Wave Records (Wix)":
+                tenant = self.db.update_tenant(instance_id, {"site_name": sctx["shop"]})
+            sctx["tenant"] = tenant
+            return sctx
+
         token = (
             self.headers.get("X-Wix-Instance")
             or (query.get("instance") or [None])[0]
@@ -157,6 +200,7 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         if instance_id == "demo-wix-site" or config.WIX_SANDBOX_MODE:
             self.db.seed_demo_data(instance_id)
             tenant = self.db.ensure_tenant(instance_id)
+        ctx["platform"] = "wix"
         ctx["tenant"] = tenant
         return ctx
 
@@ -233,7 +277,55 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self._serve_file(config.STATIC_DIR / "index.html")
         if path in ("/dashboard", "/dashboard/"):
-            return self._serve_file(config.STATIC_DIR / "dashboard.html")
+            shop_q = (query.get("shop") or [""])[0]
+            return self._serve_file(
+                config.STATIC_DIR / "dashboard.html",
+                shop_origin=shop_q if is_valid_shop_domain(shop_q) else None,
+            )
+        if path in ("/shopify", "/shopify/"):
+            raw_shop = (query.get("shop") or [""])[0]
+            if raw_shop and is_valid_shop_domain(raw_shop):
+                clean_shop = normalize_shop_domain(raw_shop)
+                # If Shopify passes hmac on embedded app load, verify it when secret is configured
+                if query.get("hmac") and config.SHOPIFY_API_SECRET and not verify_shopify_hmac(query):
+                    return self._send_json({"error": "Invalid Shopify HMAC signature."}, status=401)
+                inst_id = shop_to_instance_id(clean_shop)
+                tenant = self.db.ensure_tenant(inst_id)
+                if tenant["site_name"] == "Nova Wave Records (Wix)":
+                    tenant = self.db.update_tenant(inst_id, {"site_name": clean_shop})
+                # If live Shopify app and shop has not completed OAuth yet, start OAuth install
+                if config.SHOPIFY_API_KEY and config.SHOPIFY_API_SECRET and not tenant.get("wix_access_token"):
+                    state_nonce = uuid.uuid4().hex
+                    install_url = build_shopify_oauth_url(clean_shop, state_nonce)
+                    self.send_response(302)
+                    self.send_header("Location", install_url)
+                    self.end_headers()
+                    return
+                session_tok = create_shopify_session_token(clean_shop)
+                # Redirect cleanly to /dashboard with Shopify session token & shop CSP
+                from urllib.parse import urlencode
+                dash_qs = urlencode({"platform": "shopify", "shop": clean_shop, "shopify_token": session_tok})
+                html_boot = (
+                    f'<!DOCTYPE html><html><head><meta charset="utf-8">'
+                    f'<meta http-equiv="refresh" content="0;url=/dashboard?{dash_qs}"></head>'
+                    f'<body><script>window.location.replace("/dashboard?{dash_qs}");</script></body></html>'
+                ).encode("utf-8")
+                return self._send_bytes(html_boot, "text/html; charset=utf-8", shop_origin=clean_shop)
+            # Standalone Shopify install landing page
+            install_html = (
+                '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                '<title>SoundBridge for Shopify</title>'
+                '<style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0f172a;color:#fff;min-height:100vh;display:grid;place-items:center;padding:20px}'
+                '.box{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:32px;max-width:440px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.35)}'
+                'input{width:100%;padding:11px 13px;border-radius:9px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:14px;box-sizing:border-box;margin:12px 0}'
+                'button{width:100%;padding:11px;border-radius:999px;border:none;background:#116dff;color:#fff;font-weight:700;font-size:14px;cursor:pointer}</style></head>'
+                '<body><div class="box"><h2 style="margin:0 0 8px">SoundBridge for Shopify</h2>'
+                '<p style="margin:0 0 14px;color:#94a3b8;font-size:13.5px">Enter your Shopify store domain to install or open your Music Distribution Dashboard.</p>'
+                '<form action="/api/shopify/install" method="GET">'
+                '<input name="shop" required placeholder="your-store.myshopify.com" />'
+                '<button type="submit">Continue with Shopify →</button></form></div></body></html>'
+            ).encode("utf-8")
+            return self._send_bytes(install_html, "text/html; charset=utf-8")
         if path in ("/portal", "/portal/"):
             return self._serve_file(config.STATIC_DIR / "portal.html")
         if path in ("/widget", "/widget/") or path.startswith("/smartlink/"):
@@ -305,6 +397,71 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             return self._send_json({"ok": True, "instanceId": instance_id, "oauth": tokens})
+
+        # Shopify OAuth Install, Callback & Billing Confirmation
+        if path == "/api/shopify/install":
+            raw_shop = (query.get("shop") or [""])[0]
+            if not is_valid_shop_domain(raw_shop):
+                return self._send_json({"error": "Invalid Shopify store domain. Use your-store.myshopify.com."}, status=400)
+            clean_shop = normalize_shop_domain(raw_shop)
+            state_nonce = uuid.uuid4().hex
+            install_url = build_shopify_oauth_url(clean_shop, state_nonce)
+            if (query.get("format") or [""])[0] == "json" or not config.SHOPIFY_API_KEY:
+                return self._send_json(
+                    {
+                        "install_url": install_url,
+                        "shop": clean_shop,
+                        "configured": bool(config.SHOPIFY_API_KEY),
+                        "note": "Add SHOPIFY_API_KEY and SHOPIFY_API_SECRET in Render Environment for live Shopify OAuth.",
+                    }
+                )
+            self.send_response(302)
+            self.send_header("Location", install_url)
+            self.end_headers()
+            return
+
+        if path == "/api/shopify/callback":
+            raw_shop = (query.get("shop") or [""])[0]
+            code = (query.get("code") or [""])[0]
+            if not is_valid_shop_domain(raw_shop) or not code:
+                return self._send_json({"error": "Missing or invalid Shopify shop/code."}, status=400)
+            if config.SHOPIFY_API_SECRET and not verify_shopify_hmac(query):
+                return self._send_json({"error": "Shopify OAuth HMAC verification failed."}, status=401)
+            clean_shop = normalize_shop_domain(raw_shop)
+            tokens = exchange_shopify_oauth_code(clean_shop, code)
+            inst_id = shop_to_instance_id(clean_shop)
+            self.db.ensure_tenant(inst_id)
+            self.db.update_tenant(
+                inst_id,
+                {
+                    "site_name": clean_shop,
+                    "wix_access_token": tokens.get("access_token", ""),
+                },
+            )
+            session_tok = create_shopify_session_token(clean_shop)
+            from urllib.parse import urlencode
+            dest = f"/dashboard?{urlencode({'platform': 'shopify', 'shop': clean_shop, 'shopify_token': session_tok})}"
+            self.send_response(302)
+            self.send_header("Location", dest)
+            self.end_headers()
+            return
+
+        if path == "/api/shopify/billing/confirm":
+            raw_shop = (query.get("shop") or [""])[0]
+            plan_id = (query.get("plan_id") or "").strip() if isinstance(query.get("plan_id"), str) else (query.get("plan_id") or [""])[0]
+            if not is_valid_shop_domain(raw_shop) or plan_id not in config.BILLING_PLANS:
+                return self._send_json({"error": "Invalid billing confirmation parameters."}, status=400)
+            clean_shop = normalize_shop_domain(raw_shop)
+            inst_id = shop_to_instance_id(clean_shop)
+            self.db.ensure_tenant(inst_id)
+            self.db.update_tenant(inst_id, {"plan_id": plan_id})
+            session_tok = create_shopify_session_token(clean_shop)
+            from urllib.parse import urlencode
+            dest = f"/dashboard?{urlencode({'platform': 'shopify', 'shop': clean_shop, 'shopify_token': session_tok})}"
+            self.send_response(302)
+            self.send_header("Location", dest)
+            self.end_headers()
+            return
 
         # Public Smart Link / Site Widget API
         if path == "/api/public/widget":
@@ -399,10 +556,13 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                     "app_name": config.APP_NAME,
                     "public_base_url": config.PUBLIC_BASE_URL,
                     "wix_context": {
+                        "platform": ctx.get("platform", "wix"),
+                        "shop": ctx.get("shop", ""),
                         "instanceId": instance_id,
                         "sandbox": bool(config.WIX_SANDBOX_MODE),
                         "permissions": ctx.get("permissions", "OWNER"),
                         "app_id_configured": bool(config.WIX_APP_ID),
+                        "shopify_configured": bool(config.SHOPIFY_API_KEY),
                     },
                     "tenant": effective_tenant,
                     "current_plan": plan,
@@ -487,6 +647,32 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 elif event_type in ("PaidPlanAutoRenewalCancelled", "BillingPlanCancelled"):
                     self.db.update_tenant(instance_id, {"plan_id": "free"})
             return self._send_json({"received": True, "eventType": event_type})
+
+        # Shopify Mandatory Compliance & App Lifecycle Webhooks (HMAC-SHA256 verified)
+        if path == "/api/shopify/webhooks" or path.startswith("/api/shopify/webhooks/"):
+            raw_body = self._read_body()
+            hmac_hdr = self.headers.get("X-Shopify-Hmac-Sha256")
+            if not verify_shopify_webhook_hmac(raw_body, hmac_hdr):
+                return self._send_json({"error": "Invalid Shopify webhook HMAC signature."}, status=401)
+            try:
+                body = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+            except Exception:
+                body = {}
+            topic = (self.headers.get("X-Shopify-Topic") or path.split("/api/shopify/webhooks/")[-1] or "unknown").strip("/")
+            shop_hdr = self.headers.get("X-Shopify-Shop-Domain") or body.get("shop_domain") or ""
+            inst_id = shop_to_instance_id(shop_hdr) if is_valid_shop_domain(shop_hdr) else ""
+            self.db.log_webhook(inst_id, f"shopify:{topic}", body)
+
+            if inst_id:
+                if topic == "app/uninstalled":
+                    self.db.update_tenant(inst_id, {"wix_access_token": "", "plan_id": "free"})
+                elif topic == "shop/redact":
+                    self.db.delete_tenant(inst_id)
+                elif topic == "customers/redact":
+                    cust_email = (body.get("customer") or {}).get("email") or ""
+                    if cust_email:
+                        self.db.delete_presaves_by_email(inst_id, cust_email)
+            return self._send_json({"received": True, "topic": topic})
 
         # Public fan Pre-Save & Smart Link click tracking
         if path == "/api/public/presave":
@@ -875,6 +1061,23 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 },
                 status=201,
             )
+
+        # Shopify Billing API Subscription Creation
+        if path == "/api/shopify/billing/subscribe":
+            if ctx.get("platform") != "shopify" or not ctx.get("shop"):
+                return self._send_json({"error": "Shopify Billing is only available for Shopify stores."}, status=400)
+            plan_id = (body.get("plan_id") or "").strip().lower()
+            from urllib.parse import urlencode
+            ret_url = f"{config.PUBLIC_BASE_URL}/api/shopify/billing/confirm?{urlencode({'shop': ctx['shop'], 'plan_id': plan_id})}"
+            res = create_shopify_billing_subscription(
+                ctx["shop"],
+                tenant.get("wix_access_token") or "",
+                plan_id,
+                ret_url,
+            )
+            if not res.get("ok"):
+                return self._send_json({"error": res.get("error", "Shopify Billing failed.")}, status=400)
+            return self._send_json(res)
 
         # Request payout
         if path == "/api/payouts":

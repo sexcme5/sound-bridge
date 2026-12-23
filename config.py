@@ -25,10 +25,25 @@ WIX_APP_SECRET = os.environ.get("WIX_APP_SECRET", "")
 WIX_PUBLIC_KEY = os.environ.get("WIX_PUBLIC_KEY", "")
 WIX_SANDBOX_MODE = os.environ.get("WIX_SANDBOX_MODE", "true").lower() == "true"
 
+# Private Founder Admin Console (/admin) password — set in Render Environment!
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+
+# Shopify Partner App Credentials (leave blank until registered at partners.shopify.com)
+SHOPIFY_API_KEY = os.environ.get("SHOPIFY_API_KEY", "")
+SHOPIFY_API_SECRET = os.environ.get("SHOPIFY_API_SECRET", "")
+SHOPIFY_SCOPES = os.environ.get("SHOPIFY_SCOPES", "read_products")
+SHOPIFY_API_VERSION = os.environ.get("SHOPIFY_API_VERSION", "2025-10")
+
 # Pluggable DSP Delivery Adapter: sandbox | concierge | sonosuite | revelator
 DEFAULT_DSP_ADAPTER = os.environ.get("DSP_ADAPTER", "sandbox")
 
 # Optional White-Label Aggregator Credentials
+EVEARA_API_URL = os.environ.get("EVEARA_API_URL", "https://staging.eveara.com/api/v2.1")
+EVEARA_CLIENT_ID = os.environ.get("EVEARA_CLIENT_ID", "")
+EVEARA_CLIENT_SECRET = os.environ.get("EVEARA_CLIENT_SECRET", "")
+EVEARA_USER_UUID = os.environ.get("EVEARA_USER_UUID", "")
+EVEARA_SUBSCRIPTION_ID = os.environ.get("EVEARA_SUBSCRIPTION_ID", "")
+
 SONOSUITE_API_URL = os.environ.get("SONOSUITE_API_URL", "https://api.sonosuite.com/v1")
 SONOSUITE_API_KEY = os.environ.get("SONOSUITE_API_KEY", "")
 
