@@ -1,6 +1,8 @@
 (() => {
   const urlParams = new URLSearchParams(window.location.search);
   const INSTANCE_TOKEN = urlParams.get("instance") || urlParams.get("instanceId") || "demo-wix-site";
+  const SHOPIFY_TOKEN = urlParams.get("shopify_token") || "";
+  const PLATFORM_HINT = urlParams.get("platform") || (SHOPIFY_TOKEN ? "shopify" : "wix");
 
   const state = {
     view: "overview",
@@ -13,7 +15,12 @@
   };
 
   function apiHeaders(isJson = true) {
-    const h = { "X-Wix-Instance": INSTANCE_TOKEN };
+    const h = {};
+    if (SHOPIFY_TOKEN) {
+      h["X-Shopify-Token"] = SHOPIFY_TOKEN;
+    } else {
+      h["X-Wix-Instance"] = INSTANCE_TOKEN;
+    }
     if (isJson) h["Content-Type"] = "application/json";
     return h;
   }
@@ -121,7 +128,12 @@
 
     document.getElementById("sidePlanBadge").textContent = d.current_plan.name;
     document.getElementById("sideAdapterText").textContent = `Delivery: ${d.tenant.dsp_adapter.toUpperCase()}`;
-    document.getElementById("sideInstanceText").textContent = `Instance: ${d.wix_context.instanceId}`;
+    const isShopify = d.wix_context?.platform === "shopify" || PLATFORM_HINT === "shopify";
+    document.getElementById("sideInstanceText").textContent = isShopify
+      ? `Shopify: ${d.wix_context.shop || d.tenant.site_name}`
+      : `Instance: ${d.wix_context.instanceId}`;
+    const brandSub = document.querySelector(".brand-sub");
+    if (brandSub) brandSub.textContent = isShopify ? "Music Distribution for Shopify" : "Music Distribution for Wix";
   }
 
   function setView(view, opts = {}) {
@@ -932,8 +944,8 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Wix App Market Billing Plans</h2>
-            <p class="card-sub">${isSandbox ? `Active credits: <strong>${tenant.credits}</strong> · Sandbox plan switcher active.` : `Your subscription is managed securely through <strong>Wix App Market Billing</strong>.`}</p>
+            <h2 class="card-title">${wix_context.platform === "shopify" ? "Shopify App Billing Plans" : "Wix App Market Billing Plans"}</h2>
+            <p class="card-sub">${isSandbox ? `Active credits: <strong>${tenant.credits}</strong> · Sandbox plan switcher active.` : `Your subscription is managed securely through <strong>${wix_context.platform === "shopify" ? "Shopify Billing" : "Wix App Market Billing"}</strong>.`}</p>
           </div>
           ${isSandbox ? `<button class="btn btn-soft btn-sm" id="btnBuyCredit">+ Add 1 Release Credit ($19)</button>` : ""}
         </div>
@@ -953,17 +965,19 @@
                     <li>Up to ${p.max_artists} artist(s)</li>
                     <li>${p.royalty_commission_pct === 0 ? "Keep 100% of royalties" : `${100 - p.royalty_commission_pct}% royalty share`}</li>
                     <li>${p.ddex_export ? "DDEX ERN 4.3 XML export" : "Standard delivery"}</li>
-                    <li>Smart Link &amp; Pre-Save Wix Widget</li>
+                    <li>Smart Link &amp; Pre-Save Widget</li>
                   </ul>
                 </div>
                 ${
-                  isSandbox
-                    ? `<button class="btn ${active ? "btn-secondary" : "btn-primary"} btn-sm" data-set-plan="${esc(p.id)}" ${active ? "disabled" : ""}>
-                         ${active ? "Active Plan" : "Switch Plan (Sandbox)"}
-                       </button>`
-                    : `<button class="btn ${active ? "btn-secondary" : "btn-soft"} btn-sm" disabled>
-                         ${active ? "Current Wix Plan" : "Upgrade in Wix Manage Apps"}
-                       </button>`
+                  wix_context.platform === "shopify" && !active && p.price_monthly > 0
+                    ? `<button class="btn btn-primary btn-sm" data-shopify-upgrade="${esc(p.id)}">Upgrade via Shopify Billing</button>`
+                    : isSandbox
+                      ? `<button class="btn ${active ? "btn-secondary" : "btn-primary"} btn-sm" data-set-plan="${esc(p.id)}" ${active ? "disabled" : ""}>
+                           ${active ? "Active Plan" : "Switch Plan (Sandbox)"}
+                         </button>`
+                      : `<button class="btn ${active ? "btn-secondary" : "btn-soft"} btn-sm" disabled>
+                           ${active ? "Current Plan" : (wix_context.platform === "shopify" ? "Included" : "Upgrade in Wix Manage Apps")}
+                         </button>`
                 }
               </div>
             `;
@@ -972,9 +986,13 @@
       </div>
 
       <div class="card">
-        <h2 class="card-title" style="margin-bottom:6px;">Public Artist Portal &amp; Smart Link Embed Code</h2>
-        <p class="card-sub" style="margin-bottom:12px;">Paste this HTML code into any Wix Editor <strong>Embed Code</strong> element to launch your public Artist Portal on your site.</p>
-        <div class="code-box">&lt;iframe src="${esc(base)}/portal?instance=${esc(wix_context.instanceId)}" width="100%" height="920" style="border:0;border-radius:14px;" allow="autoplay"&gt;&lt;/iframe&gt;</div>
+        <h2 class="card-title" style="margin-bottom:6px;">${wix_context.platform === "shopify" ? "Shopify Storefront Liquid Embeds" : "Public Artist Portal &amp; Smart Link Embed Code"}</h2>
+        <p class="card-sub" style="margin-bottom:12px;">${wix_context.platform === "shopify" ? "Paste either snippet into a Shopify <strong>Custom Liquid</strong> theme section or Page HTML (&lt;&gt;)." : "Paste this HTML code into any Wix Editor <strong>Embed Code</strong> element to launch your public Artist Portal on your site."}</p>
+        <div class="code-box">&lt;!-- Public Artist Portal --&gt;
+&lt;iframe src="${esc(base)}/portal?instance=${esc(wix_context.instanceId)}" width="100%" height="920" style="border:0;border-radius:14px;" allow="autoplay"&gt;&lt;/iframe&gt;
+
+&lt;!-- Smart Link &amp; Pre-Save Player --&gt;
+&lt;iframe src="${esc(base)}/widget?instance=${esc(wix_context.instanceId)}" width="100%" height="720" style="border:0;border-radius:16px;" allow="autoplay"&gt;&lt;/iframe&gt;</div>
       </div>
 
       <div class="card">
@@ -1350,6 +1368,19 @@
           await api("/api/tenant", { method: "PATCH", body: JSON.stringify({ plan_id: b.dataset.setPlan }) });
           toast("Wix billing tier updated!", "success");
           await refreshBootstrap();
+        } catch (err) { toast(err.message, "error"); }
+      };
+    });
+    document.querySelectorAll("[data-shopify-upgrade]").forEach((b) => {
+      b.onclick = async () => {
+        try {
+          const res = await api("/api/shopify/billing/subscribe", {
+            method: "POST",
+            body: JSON.stringify({ plan_id: b.dataset.shopifyUpgrade }),
+          });
+          if (res.confirmation_url) {
+            window.top.location.href = res.confirmation_url;
+          }
         } catch (err) { toast(err.message, "error"); }
       };
     });
