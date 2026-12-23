@@ -22,6 +22,7 @@ from ddex_exporter import generate_ddex_ern_xml
 from legal_pages import render_privacy_page, render_support_page, render_terms_page
 from qc_validator import inspect_audio_file, inspect_image_file, validate_release_qc
 from shopify_auth import (
+    build_shopify_embedded_admin_url,
     build_shopify_oauth_url,
     create_shopify_billing_subscription,
     create_shopify_session_token,
@@ -147,6 +148,40 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             mime or "application/octet-stream",
             extra_headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"},
             shop_origin=shop_origin,
+        )
+
+    def _serve_shopify_dashboard(self, clean_shop: str, session_tok: str = "", host_param: str = "") -> None:
+        """Render the embedded Shopify dashboard directly with Shopify App Bridge CDN script first in <head>."""
+        html = (config.STATIC_DIR / "dashboard.html").read_text(encoding="utf-8")
+        api_key = (config.SHOPIFY_API_KEY or "").strip()
+        boot_json = json.dumps(
+            {
+                "platform": "shopify",
+                "shop": clean_shop,
+                "host": host_param,
+                "shopify_token": session_tok,
+            },
+            separators=(",", ":"),
+        ).replace("</", "<\\/")
+        bridge_head = (
+            "<head>\n"
+            f'  <meta name="shopify-api-key" content="{api_key}" />\n'
+            '  <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>\n'
+            f"  <script>window.__SOUNDBRIDGE_BOOT__ = {boot_json};</script>"
+        )
+        html = html.replace("<head>", bridge_head, 1)
+        html = (
+            html.replace("SoundBridge — Wix Music Distribution Dashboard", "SoundBridge — Shopify Music Distribution")
+            .replace("Music Distribution for Wix", "Music Distribution for Shopify")
+            .replace("Plans, DSPs &amp; Wix Embed", "Plans, DSPs &amp; Shopify Embed")
+            .replace("Distribute releases to 150+ DSPs directly from your Wix site", "Distribute releases to 150+ DSPs directly from your Shopify store")
+            .replace("Wix Instance: —", f"Shopify: {clean_shop}")
+        )
+        self._send_bytes(
+            html.encode("utf-8"),
+            "text/html; charset=utf-8",
+            extra_headers={"Cache-Control": "no-store"},
+            shop_origin=clean_shop,
         )
 
     def _read_body(self) -> bytes:
@@ -283,34 +318,42 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                 shop_origin=shop_q if is_valid_shop_domain(shop_q) else None,
             )
         if path in ("/shopify", "/shopify/"):
-            raw_shop = (query.get("shop") or [""])[0]
+            strict_query = parse_qs(parsed.query, keep_blank_values=True)
+            raw_shop = (strict_query.get("shop") or [""])[0]
             if raw_shop and is_valid_shop_domain(raw_shop):
                 clean_shop = normalize_shop_domain(raw_shop)
-                # If Shopify passes hmac on embedded app load, verify it when secret is configured
-                if query.get("hmac") and config.SHOPIFY_API_SECRET and not verify_shopify_hmac(query):
+                host_param = (strict_query.get("host") or [""])[0]
+                embedded = (strict_query.get("embedded") or [""])[0]
+                id_token = (strict_query.get("id_token") or [""])[0]
+
+                # Verify Shopify query HMAC when present and configured
+                if strict_query.get("hmac") and config.SHOPIFY_API_SECRET and not verify_shopify_hmac(strict_query):
                     return self._send_json({"error": "Invalid Shopify HMAC signature."}, status=401)
+
                 inst_id = shop_to_instance_id(clean_shop)
                 tenant = self.db.ensure_tenant(inst_id)
                 if tenant["site_name"] == "Nova Wave Records (Wix)":
                     tenant = self.db.update_tenant(inst_id, {"site_name": clean_shop})
-                # If live Shopify app and shop has not completed OAuth yet, start OAuth install
-                if config.SHOPIFY_API_KEY and config.SHOPIFY_API_SECRET and not tenant.get("wix_access_token"):
+
+                # 1. Shopify Managed Installation: Shopify passes a signed `id_token` JWT directly on load
+                if id_token:
+                    tok_check = verify_shopify_session_token(id_token)
+                    if config.SHOPIFY_API_SECRET and not tok_check.get("valid"):
+                        return self._send_json({"error": tok_check.get("error", "Invalid Shopify id_token")}, status=401)
+                    return self._serve_shopify_dashboard(clean_shop, session_tok=id_token, host_param=host_param)
+
+                # 2. Top-level install / OAuth check (no embedded=1): immediately redirect to Shopify OAuth
+                if embedded != "1" and config.SHOPIFY_API_KEY and config.SHOPIFY_API_SECRET:
                     state_nonce = uuid.uuid4().hex
                     install_url = build_shopify_oauth_url(clean_shop, state_nonce)
                     self.send_response(302)
                     self.send_header("Location", install_url)
                     self.end_headers()
                     return
+
+                # 3. Embedded Shopify Admin load: render dashboard directly with App Bridge CDN script
                 session_tok = create_shopify_session_token(clean_shop)
-                # Redirect cleanly to /dashboard with Shopify session token & shop CSP
-                from urllib.parse import urlencode
-                dash_qs = urlencode({"platform": "shopify", "shop": clean_shop, "shopify_token": session_tok})
-                html_boot = (
-                    f'<!DOCTYPE html><html><head><meta charset="utf-8">'
-                    f'<meta http-equiv="refresh" content="0;url=/dashboard?{dash_qs}"></head>'
-                    f'<body><script>window.location.replace("/dashboard?{dash_qs}");</script></body></html>'
-                ).encode("utf-8")
-                return self._send_bytes(html_boot, "text/html; charset=utf-8", shop_origin=clean_shop)
+                return self._serve_shopify_dashboard(clean_shop, session_tok=session_tok, host_param=host_param)
             # Standalone Shopify install landing page
             install_html = (
                 '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -421,11 +464,13 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/shopify/callback":
-            raw_shop = (query.get("shop") or [""])[0]
-            code = (query.get("code") or [""])[0]
+            strict_query = parse_qs(parsed.query, keep_blank_values=True)
+            raw_shop = (strict_query.get("shop") or [""])[0]
+            code = (strict_query.get("code") or [""])[0]
+            host_param = (strict_query.get("host") or [""])[0]
             if not is_valid_shop_domain(raw_shop) or not code:
                 return self._send_json({"error": "Missing or invalid Shopify shop/code."}, status=400)
-            if config.SHOPIFY_API_SECRET and not verify_shopify_hmac(query):
+            if config.SHOPIFY_API_SECRET and not verify_shopify_hmac(strict_query):
                 return self._send_json({"error": "Shopify OAuth HMAC verification failed."}, status=401)
             clean_shop = normalize_shop_domain(raw_shop)
             tokens = exchange_shopify_oauth_code(clean_shop, code)
@@ -438,9 +483,12 @@ class SoundBridgeHandler(BaseHTTPRequestHandler):
                     "wix_access_token": tokens.get("access_token", ""),
                 },
             )
-            session_tok = create_shopify_session_token(clean_shop)
-            from urllib.parse import urlencode
-            dest = f"/dashboard?{urlencode({'platform': 'shopify', 'shop': clean_shop, 'shopify_token': session_tok})}"
+            if config.SHOPIFY_API_KEY:
+                dest = build_shopify_embedded_admin_url(clean_shop, host_param)
+            else:
+                session_tok = create_shopify_session_token(clean_shop)
+                from urllib.parse import urlencode
+                dest = f"/dashboard?{urlencode({'platform': 'shopify', 'shop': clean_shop, 'shopify_token': session_tok})}"
             self.send_response(302)
             self.send_header("Location", dest)
             self.end_headers()

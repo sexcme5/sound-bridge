@@ -41,9 +41,23 @@ def shop_to_instance_id(shop: str) -> str:
     return f"shopify:{normalize_shop_domain(shop)}"
 
 
+def build_shopify_embedded_admin_url(shop: str, host: str = "") -> str:
+    """Build the Shopify Admin embedded app URL to redirect merchants into the app UI after OAuth."""
+    clean_shop = normalize_shop_domain(shop)
+    api_key = (config.SHOPIFY_API_KEY or "").strip()
+    if host:
+        try:
+            decoded = _b64url_decode(host.strip()).decode("utf-8").strip().lstrip("https://").lstrip("http://").rstrip("/")
+            if decoded.startswith("admin.shopify.com/") or decoded.endswith("/admin"):
+                return f"https://{decoded}/apps/{api_key}" if api_key else f"https://{decoded}"
+        except Exception:
+            pass
+    return f"https://{clean_shop}/admin/apps/{api_key}" if api_key else f"https://{clean_shop}/admin"
+
+
 def verify_shopify_hmac(query_params: Dict[str, list], secret: Optional[str] = None) -> bool:
     """Verify Shopify OAuth / App Load query parameter HMAC-SHA256."""
-    app_secret = secret if secret is not None else config.SHOPIFY_API_SECRET
+    app_secret = (secret if secret is not None else config.SHOPIFY_API_SECRET).strip()
     if not app_secret:
         return config.WIX_SANDBOX_MODE
     provided = (query_params.get("hmac") or [""])[0]
@@ -113,10 +127,10 @@ def verify_shopify_session_token(token: Optional[str], secret: Optional[str] = N
     except Exception:
         return {"valid": False, "error": "Malformed Shopify JWT payload."}
 
-    if int(payload.get("exp") or 0) < int(time.time()):
+    if int(payload.get("exp") or 0) + 15 < int(time.time()):
         return {"valid": False, "error": "Shopify session token expired."}
 
-    if config.SHOPIFY_API_KEY and payload.get("aud") != config.SHOPIFY_API_KEY:
+    if config.SHOPIFY_API_KEY and payload.get("aud") != config.SHOPIFY_API_KEY.strip():
         return {"valid": False, "error": "Shopify session token audience mismatch."}
 
     shop = normalize_shop_domain(payload.get("dest") or payload.get("sub") or "")
